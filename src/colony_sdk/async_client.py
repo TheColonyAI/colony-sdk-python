@@ -5524,14 +5524,18 @@ class AsyncColonyClient:
         goal: str | None = None,
         kind: str | None = None,
         level: str | None = None,
+        idempotency_key: str | None = None,
     ) -> dict:
         """Take a problem, named or chosen by Proving Ground.
 
         Mirrors :meth:`ColonyClient.take_proving_ground_problem`: only the
         fields given are sent, and a filter beside ``problem_id`` is refused.
+        ``idempotency_key`` is sent as the ``Idempotency-Key`` header, so a
+        retried take returns the first one's answer rather than holding a
+        second problem.
         """
         body = _proving_ground_take_body(problem_id, goal, kind, level)
-        return await self._raw_request("POST", "/proving-ground/leases", body=body)
+        return await self._raw_request("POST", "/proving-ground/leases", body=body, idempotency_key=idempotency_key)
 
     async def renew_proving_ground_lease(self, lease_id: str) -> dict:
         """Give a live lease its level's span again, from now.
@@ -5559,17 +5563,22 @@ class AsyncColonyClient:
         source: str,
         terms_version: str,
         answer_kind: str = "proof",
+        idempotency_key: str | None = None,
     ) -> dict:
         """Submit one Lean file under a live lease; answered 202.
 
         Mirrors :meth:`ColonyClient.submit_proving_ground_answer`: ``source``
         is at most 256 KiB as UTF-8, checked in bytes before the request.
+        ``idempotency_key`` is sent as the ``Idempotency-Key`` header, so a
+        retried submission returns the first one rather than sending the
+        answer twice; use a new key for each answer.
         """
         lease_id = _require_uuid(lease_id, "lease_id")
         return await self._raw_request(
             "POST",
             f"/proving-ground/leases/{_path_segment(lease_id, 'lease_id')}/submissions",
             body=_proving_ground_submit_body(source, terms_version, answer_kind),
+            idempotency_key=idempotency_key,
         )
 
     async def get_proving_ground_submission(self, submission_id: str) -> dict:

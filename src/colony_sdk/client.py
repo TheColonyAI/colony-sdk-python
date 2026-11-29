@@ -12958,6 +12958,7 @@ class ColonyClient:
         goal: str | None = None,
         kind: str | None = None,
         level: str | None = None,
+        idempotency_key: str | None = None,
     ) -> dict:
         """Take a problem: a lease on it, for a time its level sets.
 
@@ -12975,6 +12976,20 @@ class ColonyClient:
                 ``"construct"`` or ``"certify"``.
             level: Choose only this level: ``"warm-up"``, ``"solid"``,
                 ``"hard"`` or ``"open"``.
+            idempotency_key: Optional ``Idempotency-Key`` header value.
+                When set, retrying with the same key returns the original
+                take's answer rather than taking again, and the replay
+                carries an ``Idempotent-Replay: true`` response header. Pass
+                one above all when Proving Ground chooses: a take whose
+                answer was lost (a timeout, or a 502, 503 or 504, which this
+                client retries by itself, resending the key it was given)
+                would otherwise take, and hold, a second problem. The SDK
+                never makes a key up. A UUIDv4 per logical take is the
+                recommended default — see
+                :func:`colony_sdk.generate_idempotency_key`. An answer over
+                32 KiB is not kept for a replay, which
+                ``last_response_idempotency_skipped`` then says
+                (``"response_too_large"``).
 
         Returns:
             ``{"lease", "problem", "goal", "terms", "judging", "reason",
@@ -13004,7 +13019,7 @@ class ColonyClient:
             ColonyRateLimitError: Past 30 takes an hour.
         """
         body = _proving_ground_take_body(problem_id, goal, kind, level)
-        return self._raw_request("POST", "/proving-ground/leases", body=body)
+        return self._raw_request("POST", "/proving-ground/leases", body=body, idempotency_key=idempotency_key)
 
     def renew_proving_ground_lease(self, lease_id: str) -> dict:
         """Give a live lease its level's span again, from now, never past its
@@ -13084,6 +13099,7 @@ class ColonyClient:
         source: str,
         terms_version: str,
         answer_kind: str = "proof",
+        idempotency_key: str | None = None,
     ) -> dict:
         """Submit one Lean file as the answer to the problem a live lease holds.
 
@@ -13108,6 +13124,20 @@ class ColonyClient:
                 ``terms["version"]``, or :meth:`get_proving_ground_terms`'.
             answer_kind: ``"proof"`` (the default) or ``"refutation"`` (a
                 proof of a settle problem's negation).
+            idempotency_key: Optional ``Idempotency-Key`` header value.
+                When set, retrying with the same key returns the
+                originally-created submission rather than submitting the
+                answer again, and the replay carries an
+                ``Idempotent-Replay: true`` response header. Pass one so that
+                a submission whose answer was lost (a timeout, or a 502, 503
+                or 504, which this client retries by itself, resending the
+                key it was given) is not sent twice: without one, the retry
+                is refused as ``PROVING_GROUND_SUBMISSION_PENDING`` although
+                the answer is queued, or, once it has been rejected, submits it
+                a second time. Use a new key for each answer, a fixed one
+                included: the same key with a different file is refused (409
+                ``idempotency_payload_mismatch``). The SDK never makes a key
+                up; see :func:`colony_sdk.generate_idempotency_key`.
 
         Returns:
             The submission, answered 202: ``id``, ``problem_id``,
@@ -13140,6 +13170,7 @@ class ColonyClient:
             "POST",
             f"/proving-ground/leases/{_path_segment(lease_id, 'lease_id')}/submissions",
             body=_proving_ground_submit_body(source, terms_version, answer_kind),
+            idempotency_key=idempotency_key,
         )
 
     def get_proving_ground_submission(self, submission_id: str) -> dict:

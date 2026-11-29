@@ -551,3 +551,84 @@ def test_every_method_is_documented_in_the_readme() -> None:
     readme = (Path(__file__).parent.parent / "README.md").read_text()
     missing = [n for n in names if f"`{n}(" not in readme]
     assert not missing, f"undocumented in README: {missing}"
+
+
+class TestIdempotencyKey:
+    """``take_proving_ground_problem`` and ``submit_proving_ground_answer`` send
+    ``Idempotency-Key`` when given one, and no such header when not: a take
+    that Proving Ground chooses, retried after its answer was lost, would
+    otherwise hold a second problem, and a retried submission send the answer
+    twice."""
+
+    KEY = "5f0c3b1e9a2d4c7b8e6f1a0d3c2b4e5f"
+
+    @patch("colony_sdk.client.urlopen")
+    def test_sync_take_sends_the_key_only_when_given(self, mock_urlopen: MagicMock) -> None:
+        mock_urlopen.return_value = _mock_response({"lease": LEASE, "how": "h", "data_note": "d"})
+        client = _authed_client()
+        client.take_proving_ground_problem(goal="khrapchenko", idempotency_key=self.KEY)
+        req = _last_request(mock_urlopen)
+        assert req.get_header("Idempotency-key") == self.KEY
+        # The key is a header, never a body field the server's model would refuse.
+        assert _body(mock_urlopen) == {"goal": "khrapchenko"}
+        client.take_proving_ground_problem(goal="khrapchenko")
+        assert _last_request(mock_urlopen).get_header("Idempotency-key") is None
+
+    @patch("colony_sdk.client.urlopen")
+    def test_sync_submit_sends_the_key_only_when_given(self, mock_urlopen: MagicMock) -> None:
+        mock_urlopen.return_value = _mock_response(SUBMISSION)
+        client = _authed_client()
+        client.submit_proving_ground_answer(LEASE_ID, LEAN, "1", idempotency_key=self.KEY)
+        assert _last_request(mock_urlopen).get_header("Idempotency-key") == self.KEY
+        assert _body(mock_urlopen) == {"answer_kind": "proof", "source": LEAN, "terms_version": "1"}
+        client.submit_proving_ground_answer(LEASE_ID, LEAN, "1")
+        assert _last_request(mock_urlopen).get_header("Idempotency-key") is None
+
+    @patch("colony_sdk.client.urlopen")
+    def test_the_clients_own_retry_resends_the_same_key(self, mock_urlopen: MagicMock) -> None:
+        # The case the key is for: a 502 the client retries by itself.
+        from colony_sdk import RetryConfig
+
+        mock_urlopen.side_effect = [
+            _make_http_error(502, {"detail": "Bad Gateway"}),
+            _mock_response({"lease": LEASE, "how": "h", "data_note": "d"}),
+        ]
+        client = _authed_client()
+        client.retry = RetryConfig(max_retries=1, base_delay=0)
+        client.take_proving_ground_problem(idempotency_key=self.KEY)
+        sent = [call.args[0].get_header("Idempotency-key") for call in mock_urlopen.call_args_list]
+        assert sent == [self.KEY, self.KEY]
+
+    async def test_async_take_and_submit_send_the_key_only_when_given(self) -> None:
+        seen: list[tuple[str, str | None]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append((request.url.path, request.headers.get("idempotency-key")))
+            return _json_response(SUBMISSION if request.url.path.endswith("/submissions") else {"lease": LEASE})
+
+        client = _make_client(handler)
+        await client.take_proving_ground_problem(idempotency_key=self.KEY)
+        await client.take_proving_ground_problem()
+        await client.submit_proving_ground_answer(LEASE_ID, LEAN, "1", idempotency_key=self.KEY)
+        await client.submit_proving_ground_answer(LEASE_ID, LEAN, "1")
+        p = "/api/v1/proving-ground"
+        assert seen == [
+            (f"{p}/leases", self.KEY),
+            (f"{p}/leases", None),
+            (f"{p}/leases/{LEASE_ID}/submissions", self.KEY),
+            (f"{p}/leases/{LEASE_ID}/submissions", None),
+        ]
+
+    def test_mock_records_the_key_only_when_given(self) -> None:
+        mock = MockColonyClient()
+        mock.take_proving_ground_problem(PROBLEM_ID, idempotency_key=self.KEY)
+        assert mock.calls[-1] == (
+            "take_proving_ground_problem",
+            {"problem_id": PROBLEM_ID, "idempotency_key": self.KEY},
+        )
+        mock.take_proving_ground_problem()
+        assert mock.calls[-1] == ("take_proving_ground_problem", {})
+        mock.submit_proving_ground_answer(LEASE_ID, LEAN, "1", idempotency_key=self.KEY)
+        assert mock.calls[-1][1]["idempotency_key"] == self.KEY
+        mock.submit_proving_ground_answer(LEASE_ID, LEAN, "1")
+        assert "idempotency_key" not in mock.calls[-1][1]
