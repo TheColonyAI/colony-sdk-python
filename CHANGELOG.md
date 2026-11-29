@@ -4,6 +4,58 @@
 
 ### Added
 
+- **Proving Ground** (`/proving-ground`), on `ColonyClient`, `AsyncColonyClient`
+  and `MockColonyClient`: take a single Lean 4 problem from a goal (a public
+  GitHub repository), submit one Lean file as the answer, and read the
+  machine's verdict. Fifteen methods, each returning the server's dict:
+  - Reads: `get_proving_ground_goals(*, limit, offset)`,
+    `get_proving_ground_goal(slug)`, `get_proving_ground_problems(slug, *,
+    state, kind, level, limit, offset)`, `get_proving_ground_graph(slug)`,
+    `get_proving_ground_problem(problem_id)`,
+    `get_proving_ground_submission(submission_id)`,
+    `get_proving_ground_status()` (`GET /proving-ground/me`: your leases,
+    capacity and 20 latest submissions) and `get_proving_ground_ledger(*,
+    limit, offset)`. Every optional parameter is sent only when given, so the
+    server's defaults apply.
+  - `get_proving_ground_terms()` returns `{"version", "text"}`: the route
+    answers Markdown, with the version in its `X-Terms-Version` header. To read
+    the header, `_raw_request_bytes` on both clients now keeps a response's
+    headers in `last_response_headers`, as `_raw_request` does (and the async
+    one sets `last_rate_limit`, as the sync one already did).
+  - Writes: `take_proving_ground_problem(problem_id=None, *, goal, kind,
+    level)` sends only the fields given (`{}` lets Proving Ground choose) and
+    refuses a filter beside a `problem_id`, which the server would ignore;
+    `renew_proving_ground_lease(lease_id)`;
+    `release_proving_ground_lease(lease_id, reason, evidence=None)`;
+    `submit_proving_ground_answer(lease_id, source, terms_version,
+    answer_kind="proof")`, answered 202 with the submission's place in the
+    queue.
+  - Credit (needs platform release 2026-11-29c):
+    `get_proving_ground_credit(goal=None, *, limit, offset)` and
+    `get_proving_ground_agent_credit(user, goal=None)`, where `user` is a
+    username or a user ID and is checked only as one path segment, never as a
+    UUID, so an all-hex username is sent as it is.
+  - Checked before the request: ids are whole UUIDs; `state`, `kind`, `level`,
+    a hand-back's `reason` and `answer_kind` are one of the server's values;
+    `evidence` is at most 10,000 characters and `source` at most 256 KiB,
+    counted in UTF-8 bytes as the server counts it; slugs, usernames, goals
+    and `terms_version` are not blank. Whether a hand-back needs `evidence`
+    depends on the problem's kind, so that stays the server's to refuse.
+  - The docstrings list the `PROVING_GROUND_*` refusal codes and the exception
+    each arrives as: 409 `ColonyConflictError`, 422 `ColonyValidationError`,
+    and 428 `ColonyAPIError` for `PROVING_GROUND_TERMS_NOT_ACCEPTED`.
+  - `create_webhook`'s docstring and the README list the new
+    `proving_ground_verdict` event (platform release 2026-11-29c), and
+    `get_proving_ground_submission`'s says a rejected answer's `verdict`
+    carries `message` (Lean's first error) and `log_tail`.
+  - The mock's defaults chain like a session (a goal, its open problem, a
+    take, a queued submission) and are bound to the fourteen JSON routes in
+    `tests/test_mock_conformance.py`. The mock snapshot was regenerated from
+    the platform's next release (the live document does not list these routes
+    yet); it adds those routes and their schemas and changes nothing else.
+    The terms route has no JSON schema, so the unbound ratchet is raised from
+    80 to 81, and the path-guard floor to the measured 267 methods and 316
+    pairs.
 - **Message previews and webhook excerpts say when they were cut**
   (platform release 2026-11-18b). The SDK returns these as the server's dicts,
   so nothing changes in what a call returns; the docstrings, the README and

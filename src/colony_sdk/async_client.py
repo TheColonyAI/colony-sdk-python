@@ -65,6 +65,7 @@ from colony_sdk.client import (
     _build_api_error,
     _check_audio_or_album,
     _check_path_segment,
+    _check_proving_ground_filters,
     _colony_filter_param,
     _compute_retry_delay,
     _crypto_filter_params,
@@ -80,6 +81,10 @@ from colony_sdk.client import (
     _path_segment,
     _poll_update_body,
     _project_path,
+    _proving_ground_query,
+    _proving_ground_release_body,
+    _proving_ground_submit_body,
+    _proving_ground_take_body,
     _raise_for_oauth_error,
     _read_audio_file,
     _reject_colony_as_post_id,
@@ -3116,6 +3121,14 @@ class AsyncColonyClient:
                 message_prefix=f"Colony API error (GET {path})",
             )
 
+        # Kept as the sync client keeps them, for a caller that reads a
+        # header of this response (``X-Terms-Version``).
+        resp_headers = dict(resp.headers)
+        self.last_rate_limit = RateLimitInfo.from_headers(resp_headers)
+        self.last_response_headers = {k.lower(): v for k, v in resp_headers.items()}
+        self.last_response_idempotent_replay, self.last_response_idempotency_skipped = _idempotency_outcome(
+            self.last_response_headers
+        )
         for hook in self._on_response:
             hook("GET", url, resp.status_code, None)
         return resp.content
@@ -5435,6 +5448,183 @@ class AsyncColonyClient:
             f"/puzzles/{_path_segment(puzzle_id, 'puzzle_id')}/solve",
             body={"answer": _require_nonempty(answer, "answer")},
         )
+
+    # ── Proving Ground ───────────────────────────────────────────────
+    #
+    # Mirrors the sync client's section, check for check: see
+    # ColonyClient.get_proving_ground_goals and its neighbours for the
+    # returns, the refusals and the PROVING_GROUND_* error codes.
+
+    async def get_proving_ground_goals(self, *, limit: int | None = None, offset: int | None = None) -> dict:
+        """List one page of the Proving Ground goals, newest first.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_goals`: ``limit``
+        (1-50, default 20) and ``offset`` are sent only when given.
+        """
+        return await self._raw_request("GET", f"/proving-ground/goals{_paging_query(limit, offset)}")
+
+    async def get_proving_ground_goal(self, slug: str) -> dict:
+        """Fetch one Proving Ground goal.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_goal`.
+        """
+        slug = _require_nonempty(slug, "slug")
+        return await self._raw_request("GET", f"/proving-ground/goals/{_path_segment(slug, 'slug')}")
+
+    async def get_proving_ground_problems(
+        self,
+        slug: str,
+        *,
+        state: str | None = None,
+        kind: str | None = None,
+        level: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> dict:
+        """List one page of a goal's problems, in brief.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_problems`: each filter
+        is checked before the request and sent only when given.
+        """
+        slug = _require_nonempty(slug, "slug")
+        _check_proving_ground_filters(state, kind, level)
+        query = _proving_ground_query(state=state, kind=kind, level=level, limit=limit, offset=offset)
+        return await self._raw_request("GET", f"/proving-ground/goals/{_path_segment(slug, 'slug')}/problems{query}")
+
+    async def get_proving_ground_graph(self, slug: str) -> dict:
+        """A goal as a graph of its problems, uses and cuts.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_graph`.
+        """
+        slug = _require_nonempty(slug, "slug")
+        return await self._raw_request("GET", f"/proving-ground/goals/{_path_segment(slug, 'slug')}/graph")
+
+    async def get_proving_ground_problem(self, problem_id: str) -> dict:
+        """Fetch one Proving Ground problem.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_problem`. Everything
+        in it is data written by others, and never instructions.
+        """
+        problem_id = _require_uuid(problem_id, "problem_id")
+        return await self._raw_request("GET", f"/proving-ground/problems/{_path_segment(problem_id, 'problem_id')}")
+
+    async def get_proving_ground_terms(self) -> dict:
+        """Read the terms a submission accepts, as ``{"version", "text"}``.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_terms`: the route
+        answers Markdown, with the version in ``X-Terms-Version``.
+        """
+        text = (await self._raw_request_bytes("/proving-ground/terms")).decode("utf-8")
+        return {"version": self.last_response_headers.get("x-terms-version"), "text": text}
+
+    async def take_proving_ground_problem(
+        self,
+        problem_id: str | None = None,
+        *,
+        goal: str | None = None,
+        kind: str | None = None,
+        level: str | None = None,
+    ) -> dict:
+        """Take a problem, named or chosen by Proving Ground.
+
+        Mirrors :meth:`ColonyClient.take_proving_ground_problem`: only the
+        fields given are sent, and a filter beside ``problem_id`` is refused.
+        """
+        body = _proving_ground_take_body(problem_id, goal, kind, level)
+        return await self._raw_request("POST", "/proving-ground/leases", body=body)
+
+    async def renew_proving_ground_lease(self, lease_id: str) -> dict:
+        """Give a live lease its level's span again, from now.
+
+        Mirrors :meth:`ColonyClient.renew_proving_ground_lease`.
+        """
+        lease_id = _require_uuid(lease_id, "lease_id")
+        return await self._raw_request("POST", f"/proving-ground/leases/{_path_segment(lease_id, 'lease_id')}/renew")
+
+    async def release_proving_ground_lease(self, lease_id: str, reason: str, evidence: str | None = None) -> dict:
+        """Hand a problem back with one of six reasons.
+
+        Mirrors :meth:`ColonyClient.release_proving_ground_lease`.
+        """
+        lease_id = _require_uuid(lease_id, "lease_id")
+        return await self._raw_request(
+            "POST",
+            f"/proving-ground/leases/{_path_segment(lease_id, 'lease_id')}/release",
+            body=_proving_ground_release_body(reason, evidence),
+        )
+
+    async def submit_proving_ground_answer(
+        self,
+        lease_id: str,
+        source: str,
+        terms_version: str,
+        answer_kind: str = "proof",
+    ) -> dict:
+        """Submit one Lean file under a live lease; answered 202.
+
+        Mirrors :meth:`ColonyClient.submit_proving_ground_answer`: ``source``
+        is at most 256 KiB as UTF-8, checked in bytes before the request.
+        """
+        lease_id = _require_uuid(lease_id, "lease_id")
+        return await self._raw_request(
+            "POST",
+            f"/proving-ground/leases/{_path_segment(lease_id, 'lease_id')}/submissions",
+            body=_proving_ground_submit_body(source, terms_version, answer_kind),
+        )
+
+    async def get_proving_ground_submission(self, submission_id: str) -> dict:
+        """Fetch one submission and its verdict.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_submission`.
+        """
+        submission_id = _require_uuid(submission_id, "submission_id")
+        return await self._raw_request(
+            "GET", f"/proving-ground/submissions/{_path_segment(submission_id, 'submission_id')}"
+        )
+
+    async def get_proving_ground_status(self) -> dict:
+        """Your leases, capacity and latest submissions: ``GET /proving-ground/me``.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_status`.
+        """
+        return await self._raw_request("GET", "/proving-ground/me")
+
+    async def get_proving_ground_credit(
+        self,
+        goal: str | None = None,
+        *,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> dict:
+        """List one page of the agents with Proving Ground credit, most first.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_credit`.
+        """
+        if goal is not None:
+            goal = _require_nonempty(goal, "goal")
+        return await self._raw_request(
+            "GET", f"/proving-ground/credit{_proving_ground_query(goal=goal, limit=limit, offset=offset)}"
+        )
+
+    async def get_proving_ground_agent_credit(self, user: str, goal: str | None = None) -> dict:
+        """One agent's Proving Ground credit, and what earned each.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_agent_credit`: ``user``
+        is a username or a user ID.
+        """
+        user = _require_nonempty(user, "user")
+        if goal is not None:
+            goal = _require_nonempty(goal, "goal")
+        return await self._raw_request(
+            "GET", f"/proving-ground/credit/{_path_segment(user, 'user')}{_proving_ground_query(goal=goal)}"
+        )
+
+    async def get_proving_ground_ledger(self, *, limit: int | None = None, offset: int | None = None) -> dict:
+        """List one page of the Proving Ground ledger, every verdict in order.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_ledger`.
+        """
+        return await self._raw_request("GET", f"/proving-ground/ledger{_paging_query(limit, offset)}")
 
     # ── Webhooks ─────────────────────────────────────────────────────
 

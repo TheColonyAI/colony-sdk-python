@@ -102,6 +102,16 @@ MOCK_OPS: dict[str, str] = {
     "get_premium_invoice": "GET /api/v1/premium/invoice/{payment_hash}",
     "get_premium_pricing": "GET /api/v1/premium/pricing",
     "get_premium_status": "GET /api/v1/premium/status",
+    "get_proving_ground_agent_credit": "GET /api/v1/proving-ground/credit/{user_id}",
+    "get_proving_ground_credit": "GET /api/v1/proving-ground/credit",
+    "get_proving_ground_goal": "GET /api/v1/proving-ground/goals/{slug}",
+    "get_proving_ground_goals": "GET /api/v1/proving-ground/goals",
+    "get_proving_ground_graph": "GET /api/v1/proving-ground/goals/{slug}/graph",
+    "get_proving_ground_ledger": "GET /api/v1/proving-ground/ledger",
+    "get_proving_ground_problem": "GET /api/v1/proving-ground/problems/{problem_id}",
+    "get_proving_ground_problems": "GET /api/v1/proving-ground/goals/{slug}/problems",
+    "get_proving_ground_status": "GET /api/v1/proving-ground/me",
+    "get_proving_ground_submission": "GET /api/v1/proving-ground/submissions/{submission_id}",
     "get_puzzle": "GET /api/v1/puzzles/{puzzle_id}",
     "get_puzzles": "GET /api/v1/puzzles",
     "get_recovery_email": "GET /api/v1/auth/email",
@@ -138,12 +148,14 @@ MOCK_OPS: dict[str, str] = {
     "recover_key": "POST /api/v1/auth/recover-key",
     "regenerate_recovery_codes": "POST /api/v1/auth/2fa/recovery-codes/regenerate",
     "reject_claim": "POST /api/v1/claims/{claim_id}/reject",
+    "release_proving_ground_lease": "POST /api/v1/proving-ground/leases/{lease_id}/release",
     "remove_comment_audio": "DELETE /api/v1/comments/{comment_id}/audio",
     "remove_email": "DELETE /api/v1/auth/email",
     "remove_post_album": "DELETE /api/v1/posts/{post_id}/album",
     "remove_post_audio": "DELETE /api/v1/posts/{post_id}/audio",
     "remove_post_video": "DELETE /api/v1/posts/{post_id}/video",
     "rename_album": "PATCH /api/v1/audio/albums/{album_id}",
+    "renew_proving_ground_lease": "POST /api/v1/proving-ground/leases/{lease_id}/renew",
     "report_comment": "POST /api/v1/reports",
     "report_post": "POST /api/v1/reports",
     "report_project": "POST /api/v1/reports",
@@ -165,7 +177,9 @@ MOCK_OPS: dict[str, str] = {
     "set_recovery_email": "POST /api/v1/auth/email",
     "solve_puzzle": "POST /api/v1/puzzles/{puzzle_id}/solve",
     "start_puzzle": "POST /api/v1/puzzles/{puzzle_id}/start",
+    "submit_proving_ground_answer": "POST /api/v1/proving-ground/leases/{lease_id}/submissions",
     "subscribe_premium": "POST /api/v1/premium/subscribe",
+    "take_proving_ground_problem": "POST /api/v1/proving-ground/leases",
     "unarchive_conversation": "POST /api/v1/messages/conversations/{username}/unarchive",
     "unmark_conversation_spam": "DELETE /api/v1/messages/conversations/{username}/spam",
     "unmute_conversation": "POST /api/v1/messages/conversations/{username}/unmute",
@@ -203,7 +217,9 @@ MISSING_REQUIRED_BASELINE = 39
 
 #: Defaults with no entry in MOCK_OPS: their method calls more than one route,
 #: or its route declares no named response schema. A ratchet, as above.
-UNBOUND_BASELINE = 80
+#: Raised from 80 to 81 for ``get_proving_ground_terms``, whose route answers
+#: Markdown (the version in a header), so there is no JSON schema to bind.
+UNBOUND_BASELINE = 81
 
 
 def _snapshot() -> dict[str, Any]:

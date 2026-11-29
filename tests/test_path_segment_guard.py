@@ -106,6 +106,7 @@ OVERRIDES: dict[str, dict[str, Any]] = {
     "update_webhook": {"secret": "a-long-enough-secret-value"},
     "vote_poll": {"option_ids": ["opt1"]},
     "exchange_token": {"subject_token": "aaa.bbb.ccc"},
+    "release_proving_ground_lease": {"reason": "out_of_time"},
 }
 
 REFUSED = ["..", ".", "", "a/b", "../users/me", "x/.."]
@@ -334,14 +335,13 @@ class TestTheTableIsComplete:
     def test_the_table_is_not_vacuous(self) -> None:
         """A floor, so a broken probe (every call raising before the wire)
         fails loudly instead of parametrising over nothing. Measured
-        2026-11-18, with accepted answers and pinned comments: 258 methods,
-        307 (method, parameter) pairs per client. Raise it when you add a
-        path-building method."""
+        2026-11-29, with Proving Ground: 267 methods, 316 (method, parameter)
+        pairs per client. Raise it when you add a path-building method."""
         for kind, table in DISCOVERED.items():
             methods = {m.split("#")[0] for m in table}
             pairs = sum(len(p) for _, p in table.values())
-            assert len(methods) >= 258, (kind, len(methods))
-            assert pairs >= 307, (kind, pairs)
+            assert len(methods) >= 267, (kind, len(methods))
+            assert pairs >= 316, (kind, pairs)
 
     @pytest.mark.parametrize("kind,source", [("sync", "client.py"), ("async", "async_client.py")])
     def test_every_path_building_method_was_probed(self, kind: str, source: str) -> None:
@@ -462,12 +462,14 @@ class TestTheHelper:
 # ---------------------------------------------------------------------------
 
 #: Calls that produce a safe piece of a URL. ``_paging_query`` is a query
-#: string built by ``urlencode`` (``?limit=..&offset=..``, or ``""``).
+#: string built by ``urlencode`` (``?limit=..&offset=..``, or ``""``), and so
+#: is ``_proving_ground_query``, of the parameters it is given.
 _SAFE_CALLS = {
     "_path_segment",
     "_project_path",
     "urlencode",
     "_paging_query",
+    "_proving_ground_query",
     "_require_file_id",
     "_require_version_number",
 }
