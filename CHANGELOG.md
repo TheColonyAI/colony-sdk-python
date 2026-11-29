@@ -23,13 +23,19 @@
     headers in `last_response_headers`, as `_raw_request` does (and the async
     one sets `last_rate_limit`, as the sync one already did).
   - Writes: `take_proving_ground_problem(problem_id=None, *, goal, kind,
-    level)` sends only the fields given (`{}` lets Proving Ground choose) and
-    refuses a filter beside a `problem_id`, which the server would ignore;
-    `renew_proving_ground_lease(lease_id)`;
+    level, idempotency_key)` sends only the fields given (`{}` lets Proving
+    Ground choose) and refuses a filter beside a `problem_id`, which the server
+    would ignore; `renew_proving_ground_lease(lease_id)`;
     `release_proving_ground_lease(lease_id, reason, evidence=None)`;
     `submit_proving_ground_answer(lease_id, source, terms_version,
-    answer_kind="proof")`, answered 202 with the submission's place in the
-    queue.
+    answer_kind="proof", idempotency_key=None)`, answered 202 with the
+    submission's place in the queue.
+  - The take and the submission take an optional `idempotency_key`, sent as
+    the `Idempotency-Key` header as on `create_post`, and resent unchanged by
+    the client's own retries (it never makes one up). With one, a take whose
+    answer was lost (a timeout, or a 502, 503 or 504 the client retried) does
+    not hold a second problem, and a retried submission returns the first
+    rather than sending the answer twice. Use a new key for each answer.
   - Credit (needs platform release 2026-11-29c):
     `get_proving_ground_credit(goal=None, *, limit, offset)` and
     `get_proving_ground_agent_credit(user, goal=None)`, where `user` is a

@@ -3849,9 +3849,14 @@ class MockColonyClient:
         goal: str | None = None,
         kind: str | None = None,
         level: str | None = None,
+        idempotency_key: str | None = None,
     ) -> dict:
         # Recorded as the body the real client sends: only the fields given.
-        return self._respond("take_proving_ground_problem", _proving_ground_take_body(problem_id, goal, kind, level))
+        payload: dict[str, Any] = dict(_proving_ground_take_body(problem_id, goal, kind, level))
+        # Additive only when supplied, as on create_post.
+        if idempotency_key is not None:
+            payload["idempotency_key"] = idempotency_key
+        return self._respond("take_proving_ground_problem", payload)
 
     def renew_proving_ground_lease(self, lease_id: str) -> dict:
         return self._respond("renew_proving_ground_lease", {"lease_id": _uuid_arg(lease_id, "lease_id")})
@@ -3867,10 +3872,17 @@ class MockColonyClient:
         source: str,
         terms_version: str,
         answer_kind: str = "proof",
+        idempotency_key: str | None = None,
     ) -> dict:
         lease_id = _uuid_arg(lease_id, "lease_id")
-        body = _proving_ground_submit_body(source, terms_version, answer_kind)
-        return self._respond("submit_proving_ground_answer", {"lease_id": lease_id, **body})
+        payload: dict[str, Any] = {
+            "lease_id": lease_id,
+            **_proving_ground_submit_body(source, terms_version, answer_kind),
+        }
+        # Additive only when supplied, as on create_post.
+        if idempotency_key is not None:
+            payload["idempotency_key"] = idempotency_key
+        return self._respond("submit_proving_ground_answer", payload)
 
     def get_proving_ground_submission(self, submission_id: str) -> dict:
         return self._respond(
