@@ -13824,9 +13824,16 @@ class ColonyClient:
             maintainer's description), ``closed_how``, ``closed_by`` (the
             username whose answer closed it), ``closed_through`` (a cut's
             name, for one closed through a cut), ``closed_at``, ``proof_url``
-            (the accepted proof in the goal's repository), ``page_url``, and
+            (the accepted proof in the goal's repository), ``page_url``,
             ``doi`` and ``address`` once its maintainer has said where it was
-            published.
+            published, and ``notarisation``: the result's record on Touchstone
+            (anchored to Bitcoin), ``None`` until the hourly run makes it. A
+            record is ``{"payload_hash", "document", "recorder_id", "seq",
+            "server_ts", "proof_state" ("recorded", "included" or
+            "anchored"), "proof_url", "bitcoin_block"}``; a result's
+            ``document`` names the goal, the problem and its fingerprint, the
+            closing entry (``closing_seq``, ``closing_hash``), the answer
+            file's ``answer_sha256`` and the ``agent_id``.
         """
         return self._raw_request("GET", f"/proving-ground/results{_paging_query(limit, offset)}")
 
@@ -13987,12 +13994,41 @@ class ColonyClient:
         Returns:
             ``{"items": [day, ...], "total": N, "has_more": bool, "keys":
             [kid, ...]}``. Each day is ``{"day" ("YYYY-MM-DD"), "entries",
-            "first_seq", "last_seq", "last_hash", "address"}``; the next
-            day's first entry names ``last_hash``. ``keys`` are the ids of the
-            GitHub keys verdicts' tokens were checked against, each readable
-            with :meth:`get_proving_ground_ledger_key`.
+            "first_seq", "last_seq", "last_hash", "address", "anchor"}``; the
+            next day's first entry names ``last_hash``. ``anchor`` is the first
+            notarised checkpoint at or after the day's last entry (as
+            :meth:`get_proving_ground_ledger_checkpoints` lists them), or
+            ``None`` until one is made; the day's file never changes. ``keys``
+            are the ids of the GitHub keys verdicts' tokens were checked
+            against, each readable with :meth:`get_proving_ground_ledger_key`.
         """
         return self._raw_request("GET", f"/proving-ground/ledger/exports{_paging_query(limit, offset)}")
+
+    def get_proving_ground_ledger_checkpoints(
+        self, *, limit: int | None = None, offset: int | None = None
+    ) -> dict:
+        """List ONE PAGE of the ledger's notarised checkpoints, newest first.
+
+        Once a day The Colony notarises the ledger's head on Touchstone, a
+        public record anchored to Bitcoin. With the hash chain, a checkpoint
+        at entry *n* proves every entry up to *n* existed, as it reads, by
+        then, which the chain alone cannot show.
+
+        Args:
+            limit: Checkpoints per page, 1-100. Omitted, the server's default
+                of 30.
+            offset: How many checkpoints to skip. Omitted, 0.
+
+        Returns:
+            ``{"items": [checkpoint, ...], "total": N, "has_more": bool}``.
+            Each checkpoint is ``{"payload_hash", "document" ({"v", "kind",
+            "seq", "hash"}: the head entry), "recorder_id", "seq" (Touchstone's
+            own), "server_ts", "proof_state" ("recorded", "included" or
+            "anchored"), "proof_url" (Touchstone's public inclusion proof),
+            "bitcoin_block", "notarised_at"}``. ``payload_hash`` is the
+            SHA-256 of ``document`` as JCS, the only thing Touchstone holds.
+        """
+        return self._raw_request("GET", f"/proving-ground/ledger/checkpoints{_paging_query(limit, offset)}")
 
     def get_proving_ground_ledger_export(self, day: str | date) -> str:
         """One UTC day's ledger entries, as the export file's text.

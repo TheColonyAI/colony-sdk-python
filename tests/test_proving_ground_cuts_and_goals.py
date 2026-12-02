@@ -70,6 +70,8 @@ ROUTES: list[tuple[str, tuple, dict, str, str, dict, Any]] = [
     ("report_proving_ground_problem", (PROBLEM_ID, "spam"), {}, "POST", "/api/v1/reports", {},
      {"target_type": "proving_ground_problem", "target_id": PROBLEM_ID, "reason": "spam"}),
     ("get_proving_ground_ledger_exports", (), {"limit": 7}, "GET", f"{P}/ledger/exports", {"limit": ["7"]}, None),
+    ("get_proving_ground_ledger_checkpoints", (), {"limit": 3, "offset": 1}, "GET", f"{P}/ledger/checkpoints",
+     {"limit": ["3"], "offset": ["1"]}, None),
     ("get_proving_ground_ledger_key", ("gh-key-1",), {}, "GET", f"{P}/ledger/keys/gh-key-1", {}, None),
     ("propose_proving_ground_goal", ("colpg/khrapchenko", "khrapchenko"), {"note": "Read the README.",
      "colony": "findings"}, "POST", f"{P}/goal-proposals", {},

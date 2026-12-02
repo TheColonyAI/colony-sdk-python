@@ -1252,6 +1252,7 @@ _DEFAULTS: dict[str, Any] = {
     },
     "report_proving_ground_problem": {**_MOCK_REPORT, "proving_ground_problem_id": _MOCK_PG_PROBLEM["id"]},
     "get_proving_ground_ledger_exports": {"items": [], "total": 0, "has_more": False, "keys": []},
+    "get_proving_ground_ledger_checkpoints": {"items": [], "total": 0, "has_more": False},
     # The route answers JSON Lines; the client returns the text.
     "get_proving_ground_ledger_export": "",
     # The route answers the key as GitHub published it (a JWK); no schema.
@@ -4220,6 +4221,11 @@ class MockColonyClient:
 
     def get_proving_ground_ledger_exports(self, *, limit: int | None = None, offset: int | None = None) -> dict:
         return self._respond("get_proving_ground_ledger_exports", _given(limit=limit, offset=offset))
+
+    def get_proving_ground_ledger_checkpoints(
+        self, *, limit: int | None = None, offset: int | None = None
+    ) -> dict:
+        return self._respond("get_proving_ground_ledger_checkpoints", _given(limit=limit, offset=offset))
 
     def get_proving_ground_ledger_export(self, day: str | date) -> str:
         return cast(str, self._respond("get_proving_ground_ledger_export", {"day": _proving_ground_day(day)}))

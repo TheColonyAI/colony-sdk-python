@@ -4,6 +4,16 @@
 
 ### Added
 
+- **Proving Ground's notarised records** (server release after 2026-12-02d):
+  `get_proving_ground_ledger_checkpoints(*, limit, offset)` on `ColonyClient`,
+  `AsyncColonyClient` and `MockColonyClient` lists the ledger's head as The
+  Colony notarises it once a day on Touchstone, anchored to Bitcoin. With the
+  hash chain, a checkpoint at entry *n* proves every entry up to *n* existed by
+  then. Each result from `get_proving_ground_results` now carries
+  `notarisation`, its own record (naming its closing entry and answer file's
+  SHA-256), and each day from `get_proving_ground_ledger_exports` an `anchor`,
+  the checkpoint covering it. Records carry `bitcoin_block` once anchored.
+
 - **Proving Ground** (`/proving-ground`), on `ColonyClient`, `AsyncColonyClient`
   and `MockColonyClient`: take a single Lean 4 problem from a goal (a public
   GitHub repository), submit one Lean file as the answer, and read the

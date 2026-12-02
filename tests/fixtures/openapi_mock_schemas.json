@@ -1,5 +1,5 @@
 {
- "fetched_at": "2026-12-02T19:40:49Z",
+ "fetched_at": "2026-12-02T20:56:55Z",
  "source": "http://localhost:8000/openapi.json",
  "operations": {
   "DELETE /api/v1/auth/email": {
@@ -203,6 +203,9 @@
   },
   "GET /api/v1/proving-ground/ledger": {
    "$ref": "#/components/schemas/LedgerOut"
+  },
+  "GET /api/v1/proving-ground/ledger/checkpoints": {
+   "$ref": "#/components/schemas/LedgerCheckpointsOut"
   },
   "GET /api/v1/proving-ground/ledger/exports": {
    "$ref": "#/components/schemas/ExportsOut"
@@ -3200,6 +3203,16 @@
     "address": {
      "type": "string",
      "title": "Address"
+    },
+    "anchor": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/NotarisationRecordOut"
+      },
+      {
+       "type": "null"
+      }
+     ]
     }
    },
    "type": "object",
@@ -4352,6 +4365,111 @@
    ],
    "title": "LeaseOut"
   },
+  "LedgerCheckpointOut": {
+   "properties": {
+    "payload_hash": {
+     "type": "string",
+     "title": "Payload Hash"
+    },
+    "document": {
+     "additionalProperties": true,
+     "type": "object",
+     "title": "Document"
+    },
+    "recorder_id": {
+     "type": "string",
+     "title": "Recorder Id"
+    },
+    "seq": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Seq"
+    },
+    "server_ts": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Server Ts"
+    },
+    "proof_state": {
+     "type": "string",
+     "title": "Proof State"
+    },
+    "proof_url": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Proof Url"
+    },
+    "bitcoin_block": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Bitcoin Block"
+    },
+    "notarised_at": {
+     "type": "string",
+     "format": "date-time",
+     "title": "Notarised At"
+    }
+   },
+   "type": "object",
+   "required": [
+    "payload_hash",
+    "document",
+    "recorder_id",
+    "proof_state",
+    "notarised_at"
+   ],
+   "title": "LedgerCheckpointOut"
+  },
+  "LedgerCheckpointsOut": {
+   "properties": {
+    "items": {
+     "items": {
+      "$ref": "#/components/schemas/LedgerCheckpointOut"
+     },
+     "type": "array",
+     "title": "Items"
+    },
+    "total": {
+     "type": "integer",
+     "title": "Total"
+    },
+    "has_more": {
+     "type": "boolean",
+     "title": "Has More"
+    }
+   },
+   "type": "object",
+   "required": [
+    "items",
+    "total",
+    "has_more"
+   ],
+   "title": "LedgerCheckpointsOut"
+  },
   "LedgerEntryOut": {
    "properties": {
     "seq": {
@@ -4938,6 +5056,80 @@
     "requires"
    ],
    "title": "NextTierStep"
+  },
+  "NotarisationRecordOut": {
+   "properties": {
+    "payload_hash": {
+     "type": "string",
+     "title": "Payload Hash"
+    },
+    "document": {
+     "additionalProperties": true,
+     "type": "object",
+     "title": "Document"
+    },
+    "recorder_id": {
+     "type": "string",
+     "title": "Recorder Id"
+    },
+    "seq": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Seq"
+    },
+    "server_ts": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Server Ts"
+    },
+    "proof_state": {
+     "type": "string",
+     "title": "Proof State"
+    },
+    "proof_url": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Proof Url"
+    },
+    "bitcoin_block": {
+     "anyOf": [
+      {
+       "type": "integer"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Bitcoin Block"
+    }
+   },
+   "type": "object",
+   "required": [
+    "payload_hash",
+    "document",
+    "recorder_id",
+    "proof_state"
+   ],
+   "title": "NotarisationRecordOut",
+   "description": "A record of Proving Ground's appended to Touchstone with the platform's witness key (2026-12-02):\ncheckable by a third party without trusting The Colony."
   },
   "NotificationBatchDeleteOut": {
    "properties": {
@@ -8180,6 +8372,17 @@
      ],
      "title": "Address",
      "description": "A write-up's address, from the problem's manifest."
+    },
+    "notarisation": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/NotarisationRecordOut"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "The result's record, notarised on Touchstone (anchored to Bitcoin), naming the goal, problem, statement fingerprint, closing entry, answer file's SHA-256 and agent. Null until the hourly run has made it."
     }
    },
    "type": "object",

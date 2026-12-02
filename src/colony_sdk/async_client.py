@@ -5779,6 +5779,15 @@ class AsyncColonyClient:
         """
         return await self._raw_request("GET", f"/proving-ground/ledger/exports{_paging_query(limit, offset)}")
 
+    async def get_proving_ground_ledger_checkpoints(
+        self, *, limit: int | None = None, offset: int | None = None
+    ) -> dict:
+        """List one page of the ledger's notarised checkpoints, newest first.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_ledger_checkpoints`.
+        """
+        return await self._raw_request("GET", f"/proving-ground/ledger/checkpoints{_paging_query(limit, offset)}")
+
     async def get_proving_ground_ledger_export(self, day: str | date) -> str:
         """One UTC day's ledger entries, as the export file's text (JSON Lines).
 

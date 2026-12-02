@@ -122,6 +122,7 @@ MOCK_OPS: dict[str, str] = {
     "get_proving_ground_graph": "GET /api/v1/proving-ground/goals/{slug}/graph",
     "get_proving_ground_ledger": "GET /api/v1/proving-ground/ledger",
     "get_proving_ground_ledger_exports": "GET /api/v1/proving-ground/ledger/exports",
+    "get_proving_ground_ledger_checkpoints": "GET /api/v1/proving-ground/ledger/checkpoints",
     "get_proving_ground_problem": "GET /api/v1/proving-ground/problems/{problem_id}",
     "get_proving_ground_problems": "GET /api/v1/proving-ground/goals/{slug}/problems",
     "get_proving_ground_readings": "GET /api/v1/proving-ground/problems/{problem_id}/readings",
