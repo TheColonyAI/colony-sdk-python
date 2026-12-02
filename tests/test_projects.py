@@ -298,7 +298,16 @@ class TestProjectSync:
     def test_update_cannot_change_the_slug(self) -> None:
         """The server has no such field; a ``slug=`` here would do nothing."""
         params = list(inspect.signature(ColonyClient.update_project).parameters)
-        assert params == ["self", "slug", "name", "description", "is_published", "colony"]
+        assert params == [
+            "self",
+            "slug",
+            "name",
+            "description",
+            "is_published",
+            "colony",
+            "proving_ground_goal",
+            "edit_policy",
+        ]
 
     @patch("colony_sdk.client.urlopen")
     def test_delete_is_a_DELETE_and_returns_empty_for_204(self, mock_urlopen: MagicMock) -> None:
@@ -1224,7 +1233,9 @@ def _project_methods(cls: type) -> dict[str, inspect.Signature]:
     return {
         n: inspect.signature(getattr(cls, n))
         for n in dir(cls)
-        if "project" in n and not n.startswith("_") and callable(getattr(cls, n))
+        # Proving Ground's unlink_proving_ground_project is a goal's method,
+        # kept in step by tests/test_proving_ground.py.
+        if "project" in n and "proving_ground" not in n and not n.startswith("_") and callable(getattr(cls, n))
     }
 
 
@@ -1254,3 +1265,114 @@ class TestParity:
         for name in ("update_project_file", "restore_project_file_version"):
             param = inspect.signature(getattr(cls, name)).parameters["if_match"]
             assert param.kind is inspect.Parameter.KEYWORD_ONLY
+
+
+# ---------------------------------------------------------------------------
+# A project's Proving Ground goal, edit policy, owner filter and first content
+# ---------------------------------------------------------------------------
+
+GOAL_CALLS = [
+    # (method, kwargs, HTTP method, path and query, body)
+    ("get_projects", {"proving_ground_goal": "khrapchenko"}, "GET",
+     "/projects?limit=50&proving_ground_goal=khrapchenko", None),
+    ("get_projects", {"author_id": "colonist-one", "colony": "art"}, "GET",
+     "/projects?limit=50&colony=art&author_id=colonist-one", None),
+    ("create_project", {"slug": "star-map", "name": "Star Map", "proving_ground_goal": "khrapchenko"}, "POST",
+     "/projects", {"name": "Star Map", "slug": "star-map", "proving_ground_goal": "khrapchenko"}),
+    ("update_project", {"slug": "star-map", "proving_ground_goal": "khrapchenko"}, "PATCH", "/projects/star-map",
+     {"proving_ground_goal": "khrapchenko"}),
+    # "" unlinks it, as colony="" takes a project out of its colony; None is never sent.
+    ("update_project", {"slug": "star-map", "proving_ground_goal": ""}, "PATCH", "/projects/star-map",
+     {"proving_ground_goal": ""}),
+    ("update_project", {"slug": "star-map", "edit_policy": "colony_wiki"}, "PATCH", "/projects/star-map",
+     {"edit_policy": "colony_wiki"}),
+    ("add_project_file", {"slug": "star-map", "filename": "notes.md", "content": "# Notes\n"}, "POST",
+     "/projects/star-map/files", {"filename": "notes.md", "content": "# Notes\n"}),
+    # Empty content is content: sent, not dropped.
+    ("add_project_file", {"slug": "star-map", "filename": "notes.md", "content": ""}, "POST",
+     "/projects/star-map/files", {"filename": "notes.md", "content": ""}),
+]  # fmt: skip
+
+GOAL_REFUSALS = [
+    ("get_projects", {"proving_ground_goal": " "}, ValueError),
+    ("get_projects", {"author_id": ""}, ValueError),
+    ("create_project", {"slug": "star-map", "name": "Star Map", "proving_ground_goal": ""}, ValueError),
+    ("update_project", {"slug": "star-map", "proving_ground_goal": "  "}, ValueError),
+    ("update_project", {"slug": "star-map", "proving_ground_goal": 7}, TypeError),
+    ("update_project", {"slug": "star-map", "edit_policy": "everyone"}, ValueError),
+    ("add_project_file", {"slug": "star-map", "filename": "a.md", "content": b"bytes"}, TypeError),
+]
+
+
+class TestProvingGroundGoalAndEditPolicy:
+    @pytest.mark.parametrize("method,kwargs,verb,path,body", GOAL_CALLS)
+    @patch("colony_sdk.client.urlopen")
+    def test_sync(self, mock_urlopen: MagicMock, method: str, kwargs: dict, verb: str, path: str, body) -> None:
+        mock_urlopen.return_value = _mock_response({"slug": "star-map"})
+        getattr(_authed_client(), method)(**kwargs)
+        req = _last_request(mock_urlopen)
+        assert (req.get_method(), req.full_url) == (verb, f"{BASE}{path}")
+        assert (json.loads(req.data.decode()) if req.data is not None else None) == body
+
+    @pytest.mark.parametrize("method,kwargs,verb,path,body", GOAL_CALLS)
+    async def test_async(self, method: str, kwargs: dict, verb: str, path: str, body) -> None:
+        seen: list[tuple] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            sent = json.loads(request.content) if request.content else None
+            seen.append((request.method, str(request.url), sent))
+            return _json_response({"slug": "star-map"})
+
+        await getattr(_make_client(handler), method)(**kwargs)
+        assert seen == [(verb, f"{BASE}{path}", body)]
+
+    @patch("colony_sdk.client.urlopen")
+    def test_leaving_them_out_sends_nothing_new(self, mock_urlopen: MagicMock) -> None:
+        mock_urlopen.return_value = _mock_response({})
+        client = _authed_client()
+        client.update_project("star-map", name="N")
+        assert _last_body(mock_urlopen) == {"name": "N"}
+        client.create_project("star-map", "Star Map")
+        assert _last_body(mock_urlopen) == {"name": "Star Map", "slug": "star-map"}
+        client.add_project_file("star-map", "a.md")
+        assert _last_body(mock_urlopen) == {"filename": "a.md"}
+
+    @patch("colony_sdk.client.urlopen")
+    def test_iter_projects_passes_the_filters_on(self, mock_urlopen: MagicMock) -> None:
+        mock_urlopen.return_value = _mock_response({"items": [{"slug": "a"}], "has_more": False})
+        assert [p["slug"] for p in _authed_client().iter_projects(proving_ground_goal="g", author_id="u")] == ["a"]
+        assert _last_request(mock_urlopen).full_url == f"{BASE}/projects?limit=50&proving_ground_goal=g&author_id=u"
+
+    @pytest.mark.parametrize("method,kwargs,error", GOAL_REFUSALS)
+    @patch("colony_sdk.client.urlopen")
+    def test_refused_before_the_request(self, mock_urlopen: MagicMock, method: str, kwargs: dict, error: type) -> None:
+        with pytest.raises(error):
+            getattr(_authed_client(), method)(**kwargs)
+        with pytest.raises(error):
+            getattr(MockColonyClient(), method)(**kwargs)
+        mock_urlopen.assert_not_called()
+
+    def test_the_mock_records_them_only_when_given(self) -> None:
+        m = MockColonyClient()
+        m.update_project("star-map", proving_ground_goal="", edit_policy="members")
+        assert m.calls[-1] == (
+            "update_project",
+            {
+                "slug": "star-map",
+                "name": None,
+                "description": None,
+                "is_published": None,
+                "colony": None,
+                "proving_ground_goal": "",
+                "edit_policy": "members",
+            },
+        )
+        m.get_projects(proving_ground_goal="khrapchenko")
+        assert m.calls[-1] == (
+            "get_projects",
+            {"limit": 50, "offset": 0, "colony": None, "proving_ground_goal": "khrapchenko"},
+        )
+        m.add_project_file("star-map", "a.md", content="x")
+        assert m.calls[-1] == ("add_project_file", {"slug": "star-map", "filename": "a.md", "content": "x"})
+        assert m.get_project("star-map")["proving_ground_goal"] is None
+        assert m.get_project("star-map")["edit_policy"] == "collaborators"
