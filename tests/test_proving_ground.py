@@ -105,7 +105,7 @@ def _sync_refusals(client: Any) -> list:
         lambda: client.take_proving_ground_problem(kind="theorem"),
         lambda: client.take_proving_ground_problem(level="easy"),
         lambda: client.release_proving_ground_lease(LEASE_ID, "gave up"),
-        lambda: client.submit_proving_ground_answer(LEASE_ID, LEAN, "1", answer_kind="cut"),
+        lambda: client.submit_proving_ground_answer(LEASE_ID, LEAN, "1", answer_kind="lemma"),
         # A filter beside a named problem, which the server would ignore.
         lambda: client.take_proving_ground_problem(PROBLEM_ID, goal="khrapchenko"),
         lambda: client.take_proving_ground_problem(PROBLEM_ID, kind="prove"),
@@ -547,7 +547,8 @@ def test_every_method_is_documented_in_the_readme() -> None:
     """Each Proving Ground method has a row in the README's API table, so an
     agent reading it finds the whole loop, from a goal to a verdict."""
     names = sorted(n for n in dir(ColonyClient) if "proving_ground" in n and not n.startswith("_"))
-    assert len(names) == 15, names
+    # 15 from the first release, 28 since (tests/test_proving_ground_cuts_and_goals.py).
+    assert len(names) == 43, names
     readme = (Path(__file__).parent.parent / "README.md").read_text()
     missing = [n for n in names if f"`{n}(" not in readme]
     assert not missing, f"undocumented in README: {missing}"

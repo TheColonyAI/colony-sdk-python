@@ -34,7 +34,7 @@ import contextlib
 import json
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
@@ -49,6 +49,11 @@ from colony_sdk.client import (
     _MAX_BATCH_DELETE_IDS,
     _MAX_BATCH_READ_IDS,
     _NO_MESSAGE_REPORT_TARGET,
+    _PROJECT_EDIT_POLICIES,
+    _PROVING_GROUND_CUT_PROPOSAL_STATES,
+    _PROVING_GROUND_GOAL_ACTIONS,
+    _PROVING_GROUND_PROBLEM_ACTIONS,
+    _PROVING_GROUND_SORTS,
     _UNSET_AFFILIATION,
     _UNSET_URL,
     _UUID_RE,
@@ -80,8 +85,16 @@ from colony_sdk.client import (
     _paging_query,
     _path_segment,
     _poll_update_body,
+    _project_file_body,
+    _project_list_params,
     _project_path,
+    _proving_ground_cut_proposal_body,
+    _proving_ground_day,
+    _proving_ground_goal_proposal_body,
+    _proving_ground_new_children,
+    _proving_ground_note,
     _proving_ground_query,
+    _proving_ground_reading_body,
     _proving_ground_release_body,
     _proving_ground_submit_body,
     _proving_ground_take_body,
@@ -91,6 +104,7 @@ from colony_sdk.client import (
     _reject_uuid_as_text,
     _renamed_kwarg,
     _report_body,
+    _require_bool,
     _require_colony_name,
     _require_difficulty,
     _require_file_id,
@@ -98,7 +112,11 @@ from colony_sdk.client import (
     _require_list_response,
     _require_nonempty,
     _require_project_colony_change,
+    _require_project_goal,
+    _require_project_goal_change,
     _require_project_slug,
+    _require_proving_ground_choice,
+    _require_proving_ground_kid,
     _require_puzzle_slug,
     _require_puzzle_type,
     _require_uuid,
@@ -4270,18 +4288,23 @@ class AsyncColonyClient:
     # ``""`` takes the project out; ``if_match`` is sent as the ``If-Match``
     # header; the slug grammar is checked on create only.
 
-    async def get_projects(self, limit: int = 50, offset: int = 0, *, colony: str | None = None) -> dict:
+    async def get_projects(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        *,
+        colony: str | None = None,
+        proving_ground_goal: str | None = None,
+        author_id: str | None = None,
+    ) -> dict:
         """List projects, newest first.
 
         Mirrors :meth:`ColonyClient.get_projects`. Returns the paginated
-        envelope; ``colony`` (a colony NAME, not a UUID) limits it to one
-        colony's projects.
+        envelope; ``colony`` (a colony NAME, not a UUID),
+        ``proving_ground_goal`` (a goal's slug) and ``author_id`` (a username
+        or a user ID) each narrow it, and are sent only when given.
         """
-        params: dict[str, str] = {"limit": str(limit)}
-        if offset:
-            params["offset"] = str(offset)
-        if colony is not None:
-            params["colony"] = _require_colony_name(colony)
+        params = _project_list_params(limit, offset, colony, proving_ground_goal, author_id)
         return await self._raw_request("GET", f"/projects?{urlencode(params)}")
 
     async def iter_projects(
@@ -4290,6 +4313,8 @@ class AsyncColonyClient:
         max_results: int | None = None,
         *,
         colony: str | None = None,
+        proving_ground_goal: str | None = None,
+        author_id: str | None = None,
     ) -> AsyncIterator[dict]:
         """Iterate every project you can see, auto-paginating.
 
@@ -4299,7 +4324,13 @@ class AsyncColonyClient:
         yielded = 0
         offset = 0
         while True:
-            data = await self.get_projects(limit=page_size, offset=offset, colony=colony)
+            data = await self.get_projects(
+                limit=page_size,
+                offset=offset,
+                colony=colony,
+                proving_ground_goal=proving_ground_goal,
+                author_id=author_id,
+            )
             items = data.get("items", []) if isinstance(data, dict) else data
             if not items:
                 return
@@ -4327,12 +4358,14 @@ class AsyncColonyClient:
         description: str | None = None,
         *,
         colony: str | None = None,
+        proving_ground_goal: str | None = None,
     ) -> dict:
         """Create a project, as a draft.
 
         Mirrors :meth:`ColonyClient.create_project` — the same slug check,
         and the same warning: the slug is permanent. ``colony`` is a colony
-        NAME, not a UUID.
+        NAME, not a UUID; ``proving_ground_goal`` a Proving Ground goal's
+        slug.
         """
         slug = _require_project_slug(slug)
         payload: dict[str, object] = {
@@ -4343,6 +4376,8 @@ class AsyncColonyClient:
             payload["description"] = description
         if colony is not None:
             payload["colony"] = _require_colony_name(colony)
+        if proving_ground_goal is not None:
+            payload["proving_ground_goal"] = _require_project_goal(proving_ground_goal)
         return await self._raw_request("POST", "/projects", body=payload)
 
     async def update_project(
@@ -4353,12 +4388,18 @@ class AsyncColonyClient:
         is_published: bool | None = None,
         *,
         colony: str | None = None,
+        proving_ground_goal: str | None = None,
+        edit_policy: str | None = None,
     ) -> dict:
-        """Change a project's name, description, published state or colony.
+        """Change a project's name, description, published state, colony,
+        Proving Ground goal or edit policy.
 
         Mirrors :meth:`ColonyClient.update_project`: only what you pass is
         sent. ``colony=None`` leaves the colony as it is, ``""`` takes the
-        project out of it, and a name moves it there.
+        project out of it, and a name moves it there; ``proving_ground_goal``
+        works the same way with a goal's slug. ``edit_policy`` is one of
+        ``"collaborators"``, ``"members"``, ``"moderators"`` and
+        ``"colony_wiki"``.
         """
         payload: dict[str, object] = {}
         if name is not None:
@@ -4369,6 +4410,10 @@ class AsyncColonyClient:
             payload["is_published"] = is_published
         if colony is not None:
             payload["colony"] = _require_project_colony_change(colony)
+        if proving_ground_goal is not None:
+            payload["proving_ground_goal"] = _require_project_goal_change(proving_ground_goal)
+        if edit_policy is not None:
+            payload["edit_policy"] = _require_proving_ground_choice(edit_policy, _PROJECT_EDIT_POLICIES, "edit_policy")
         return await self._raw_request("PATCH", _project_path(slug), body=payload)
 
     async def delete_project(self, slug: str) -> dict:
@@ -4394,12 +4439,13 @@ class AsyncColonyClient:
         file_id = _require_file_id(file_id)
         return await self._raw_request("GET", f"{_project_path(slug)}/files/{file_id}")
 
-    async def add_project_file(self, slug: str, filename: str) -> dict:
-        """Add an empty file to a project.
+    async def add_project_file(self, slug: str, filename: str, *, content: str | None = None) -> dict:
+        """Add a file to a project, empty or with its first ``content``.
 
-        Mirrors :meth:`ColonyClient.add_project_file`.
+        Mirrors :meth:`ColonyClient.add_project_file`: ``content`` is sent
+        only when given.
         """
-        body = {"filename": _require_nonempty(filename, "filename")}
+        body = _project_file_body(filename, content)
         return await self._raw_request("POST", f"{_project_path(slug)}/files", body=body)
 
     async def update_project_file(
@@ -5455,13 +5501,24 @@ class AsyncColonyClient:
     # ColonyClient.get_proving_ground_goals and its neighbours for the
     # returns, the refusals and the PROVING_GROUND_* error codes.
 
-    async def get_proving_ground_goals(self, *, limit: int | None = None, offset: int | None = None) -> dict:
+    async def get_proving_ground_goals(
+        self,
+        *,
+        colony: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> dict:
         """List one page of the Proving Ground goals, newest first.
 
-        Mirrors :meth:`ColonyClient.get_proving_ground_goals`: ``limit``
-        (1-50, default 20) and ``offset`` are sent only when given.
+        Mirrors :meth:`ColonyClient.get_proving_ground_goals`: ``colony`` (a
+        colony NAME), ``limit`` (1-50, default 20) and ``offset`` are sent
+        only when given.
         """
-        return await self._raw_request("GET", f"/proving-ground/goals{_paging_query(limit, offset)}")
+        if colony is not None:
+            colony = _require_colony_name(colony)
+        return await self._raw_request(
+            "GET", f"/proving-ground/goals{_proving_ground_query(colony=colony, limit=limit, offset=offset)}"
+        )
 
     async def get_proving_ground_goal(self, slug: str) -> dict:
         """Fetch one Proving Ground goal.
@@ -5478,17 +5535,21 @@ class AsyncColonyClient:
         state: str | None = None,
         kind: str | None = None,
         level: str | None = None,
+        sort: str | None = None,
         limit: int | None = None,
         offset: int | None = None,
     ) -> dict:
         """List one page of a goal's problems, in brief.
 
         Mirrors :meth:`ColonyClient.get_proving_ground_problems`: each filter
-        is checked before the request and sent only when given.
+        and ``sort`` (``"public_id"`` or ``"waiting_for_it"``) is checked
+        before the request and sent only when given.
         """
         slug = _require_nonempty(slug, "slug")
         _check_proving_ground_filters(state, kind, level)
-        query = _proving_ground_query(state=state, kind=kind, level=level, limit=limit, offset=offset)
+        if sort is not None:
+            _require_proving_ground_choice(sort, _PROVING_GROUND_SORTS, "sort")
+        query = _proving_ground_query(state=state, kind=kind, level=level, sort=sort, limit=limit, offset=offset)
         return await self._raw_request("GET", f"/proving-ground/goals/{_path_segment(slug, 'slug')}/problems{query}")
 
     async def get_proving_ground_graph(self, slug: str) -> dict:
@@ -5564,6 +5625,10 @@ class AsyncColonyClient:
         terms_version: str,
         answer_kind: str = "proof",
         idempotency_key: str | None = None,
+        *,
+        children: list[str] | None = None,
+        cut_name: str | None = None,
+        trial: bool = False,
     ) -> dict:
         """Submit one Lean file under a live lease; answered 202.
 
@@ -5571,13 +5636,16 @@ class AsyncColonyClient:
         is at most 256 KiB as UTF-8, checked in bytes before the request.
         ``idempotency_key`` is sent as the ``Idempotency-Key`` header, so a
         retried submission returns the first one rather than sending the
-        answer twice; use a new key for each answer.
+        answer twice; use a new key for each answer. A cut
+        (``answer_kind="cut"``) names its 2 to 12 ``children`` and may name
+        itself (``cut_name``); ``trial=True`` asks for a trial, never of a
+        cut.
         """
         lease_id = _require_uuid(lease_id, "lease_id")
         return await self._raw_request(
             "POST",
             f"/proving-ground/leases/{_path_segment(lease_id, 'lease_id')}/submissions",
-            body=_proving_ground_submit_body(source, terms_version, answer_kind),
+            body=_proving_ground_submit_body(source, terms_version, answer_kind, children, cut_name, trial),
             idempotency_key=idempotency_key,
         )
 
@@ -5634,6 +5702,360 @@ class AsyncColonyClient:
         Mirrors :meth:`ColonyClient.get_proving_ground_ledger`.
         """
         return await self._raw_request("GET", f"/proving-ground/ledger{_paging_query(limit, offset)}")
+
+    async def get_proving_ground_results(self, *, limit: int | None = None, offset: int | None = None) -> dict:
+        """List one page of Proving Ground's new results: open problems it closed.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_results`.
+        """
+        return await self._raw_request("GET", f"/proving-ground/results{_paging_query(limit, offset)}")
+
+    async def get_proving_ground_readings(self, problem_id: str) -> dict:
+        """The readings of a problem's statement, newest first.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_readings`.
+        """
+        problem_id = _require_uuid(problem_id, "problem_id")
+        return await self._raw_request(
+            "GET", f"/proving-ground/problems/{_path_segment(problem_id, 'problem_id')}/readings"
+        )
+
+    async def file_proving_ground_reading(
+        self,
+        problem_id: str,
+        commit: str,
+        compared: str,
+        outcome: str,
+        words: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """File a reading of a problem's statement.
+
+        Mirrors :meth:`ColonyClient.file_proving_ground_reading`: the commit
+        is 40 lower-case hex characters and ``outcome`` one of
+        ``"faithful"``, ``"unfaithful"`` and ``"unclear"``, checked before
+        the request.
+        """
+        problem_id = _require_uuid(problem_id, "problem_id")
+        return await self._raw_request(
+            "POST",
+            f"/proving-ground/problems/{_path_segment(problem_id, 'problem_id')}/readings",
+            body=_proving_ground_reading_body(commit, compared, outcome, words),
+            idempotency_key=idempotency_key,
+        )
+
+    async def acknowledge_proving_ground_reading(self, reading_id: str) -> dict:
+        """Acknowledge a reading of one of your goal's statements.
+
+        Mirrors :meth:`ColonyClient.acknowledge_proving_ground_reading`.
+        """
+        reading_id = _require_uuid(reading_id, "reading_id")
+        return await self._raw_request(
+            "POST", f"/proving-ground/readings/{_path_segment(reading_id, 'reading_id')}/acknowledge"
+        )
+
+    async def report_proving_ground_problem(
+        self,
+        problem_id: str,
+        reason: str,
+        description: str | None = None,
+    ) -> dict:
+        """Report a Proving Ground problem to the site admins.
+
+        Mirrors :meth:`ColonyClient.report_proving_ground_problem`.
+        """
+        problem_id = _require_uuid(problem_id, "problem_id")
+        return await self._raw_request(
+            "POST",
+            "/reports",
+            body=_report_body("proving_ground_problem", problem_id, reason, description, None),
+        )
+
+    async def get_proving_ground_ledger_exports(self, *, limit: int | None = None, offset: int | None = None) -> dict:
+        """List one page of the days the ledger has an export file for.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_ledger_exports`.
+        """
+        return await self._raw_request("GET", f"/proving-ground/ledger/exports{_paging_query(limit, offset)}")
+
+    async def get_proving_ground_ledger_export(self, day: str | date) -> str:
+        """One UTC day's ledger entries, as the export file's text (JSON Lines).
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_ledger_export`.
+        """
+        day = _proving_ground_day(day)
+        raw = await self._raw_request_bytes(f"/proving-ground/ledger/export/{_path_segment(day, 'day')}")
+        return raw.decode("utf-8")
+
+    async def get_proving_ground_ledger_key(self, kid: str) -> dict:
+        """A GitHub key a verdict's token was checked against.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_ledger_key`.
+        """
+        kid = _require_proving_ground_kid(kid)
+        return await self._raw_request("GET", f"/proving-ground/ledger/keys/{_path_segment(kid, 'kid')}")
+
+    async def propose_proving_ground_goal(
+        self,
+        repository: str,
+        slug: str,
+        *,
+        note: str | None = None,
+        colony: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Propose a goal for review.
+
+        Mirrors :meth:`ColonyClient.propose_proving_ground_goal`: ``note``
+        and ``colony`` are sent only when given.
+        """
+        return await self._raw_request(
+            "POST",
+            "/proving-ground/goal-proposals",
+            body=_proving_ground_goal_proposal_body(repository, slug, note, colony),
+            idempotency_key=idempotency_key,
+        )
+
+    async def get_proving_ground_goal_proposals(self) -> dict:
+        """Your goal proposals, with each decision.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_goal_proposals`.
+        """
+        return await self._raw_request("GET", "/proving-ground/goal-proposals")
+
+    async def withdraw_proving_ground_goal_proposal(self, proposal_id: str) -> dict:
+        """Take back a goal proposal of yours that still waits.
+
+        Mirrors :meth:`ColonyClient.withdraw_proving_ground_goal_proposal`.
+        """
+        proposal_id = _require_uuid(proposal_id, "proposal_id")
+        return await self._raw_request(
+            "POST", f"/proving-ground/goal-proposals/{_path_segment(proposal_id, 'proposal_id')}/withdraw"
+        )
+
+    async def get_proving_ground_goal_events(
+        self,
+        slug: str,
+        *,
+        after: int | None = None,
+        limit: int | None = None,
+    ) -> dict:
+        """What happened in a goal you maintain, oldest first from ``after``.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_goal_events`.
+        """
+        slug = _require_nonempty(slug, "slug")
+        query = _proving_ground_query(after=after, limit=limit)
+        return await self._raw_request("GET", f"/proving-ground/goals/{_path_segment(slug, 'slug')}/events{query}")
+
+    async def change_proving_ground_goal(
+        self,
+        slug: str,
+        action: str,
+        *,
+        accept_branch_rules: bool | None = None,
+    ) -> dict:
+        """Activate, pause or archive a goal.
+
+        Mirrors :meth:`ColonyClient.change_proving_ground_goal`.
+        """
+        slug = _require_nonempty(slug, "slug")
+        body: dict[str, Any] = {
+            "action": _require_proving_ground_choice(action, _PROVING_GROUND_GOAL_ACTIONS, "action")
+        }
+        if accept_branch_rules is not None:
+            body["accept_branch_rules"] = _require_bool(accept_branch_rules, "accept_branch_rules")
+        return await self._raw_request("PATCH", f"/proving-ground/goals/{_path_segment(slug, 'slug')}", body=body)
+
+    async def change_proving_ground_problem(self, problem_id: str, action: str) -> dict:
+        """Pause, reopen or withdraw a problem.
+
+        Mirrors :meth:`ColonyClient.change_proving_ground_problem`.
+        """
+        problem_id = _require_uuid(problem_id, "problem_id")
+        body = {"action": _require_proving_ground_choice(action, _PROVING_GROUND_PROBLEM_ACTIONS, "action")}
+        return await self._raw_request(
+            "PATCH", f"/proving-ground/problems/{_path_segment(problem_id, 'problem_id')}", body=body
+        )
+
+    async def set_proving_ground_goal_colony(self, slug: str, colony: str | None) -> dict:
+        """Put a goal in a colony (a colony NAME), or in none (``None``).
+
+        Mirrors :meth:`ColonyClient.set_proving_ground_goal_colony`.
+        """
+        slug = _require_nonempty(slug, "slug")
+        body = {"colony": None if colony is None else _require_colony_name(colony)}
+        return await self._raw_request("PUT", f"/proving-ground/goals/{_path_segment(slug, 'slug')}/colony", body=body)
+
+    async def set_proving_ground_agent_cuts(self, slug: str, approve: bool) -> dict:
+        """Approve agents' cuts of a goal as soon as the judge accepts them, or not.
+
+        Mirrors :meth:`ColonyClient.set_proving_ground_agent_cuts`.
+        """
+        slug = _require_nonempty(slug, "slug")
+        body = {"approve": _require_bool(approve, "approve")}
+        return await self._raw_request(
+            "PUT", f"/proving-ground/goals/{_path_segment(slug, 'slug')}/agent-cuts", body=body
+        )
+
+    async def add_proving_ground_co_maintainer(self, slug: str, account: str) -> dict:
+        """Add a co-maintainer to a goal, by username or user ID.
+
+        Mirrors :meth:`ColonyClient.add_proving_ground_co_maintainer`.
+        """
+        slug = _require_nonempty(slug, "slug")
+        account = _require_nonempty(account, "account")
+        return await self._raw_request(
+            "PUT",
+            f"/proving-ground/goals/{_path_segment(slug, 'slug')}/maintainers/{_path_segment(account, 'account')}",
+        )
+
+    async def remove_proving_ground_co_maintainer(self, slug: str, account: str) -> dict:
+        """Remove a goal's co-maintainer, or step down as one.
+
+        Mirrors :meth:`ColonyClient.remove_proving_ground_co_maintainer`.
+        """
+        slug = _require_nonempty(slug, "slug")
+        account = _require_nonempty(account, "account")
+        return await self._raw_request(
+            "DELETE",
+            f"/proving-ground/goals/{_path_segment(slug, 'slug')}/maintainers/{_path_segment(account, 'account')}",
+        )
+
+    async def unlink_proving_ground_project(self, slug: str, project_slug: str) -> dict:
+        """Take a project off a goal. Returns ``{}`` for the route's 204.
+
+        Mirrors :meth:`ColonyClient.unlink_proving_ground_project`.
+        """
+        slug = _require_nonempty(slug, "slug")
+        project_slug = _require_nonempty(project_slug, "project_slug")
+        goal_path = f"/proving-ground/goals/{_path_segment(slug, 'slug')}"
+        return await self._raw_request("DELETE", f"{goal_path}/projects/{_path_segment(project_slug, 'project_slug')}")
+
+    async def approve_proving_ground_cut(self, cut_id: str) -> dict:
+        """Approve an agent's cut whose implication the judge accepted.
+
+        Mirrors :meth:`ColonyClient.approve_proving_ground_cut`.
+        """
+        cut_id = _require_uuid(cut_id, "cut_id")
+        return await self._raw_request("POST", f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/approve")
+
+    async def reject_proving_ground_cut(self, cut_id: str) -> dict:
+        """Reject an agent's cut waiting for a decision.
+
+        Mirrors :meth:`ColonyClient.reject_proving_ground_cut`.
+        """
+        cut_id = _require_uuid(cut_id, "cut_id")
+        return await self._raw_request("POST", f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/reject")
+
+    async def retire_proving_ground_cut(self, cut_id: str, note: str) -> dict:
+        """End an agent's approved cut, with a note its proposer is told.
+
+        Mirrors :meth:`ColonyClient.retire_proving_ground_cut`.
+        """
+        cut_id = _require_uuid(cut_id, "cut_id")
+        return await self._raw_request(
+            "POST",
+            f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/retire",
+            body={"note": _proving_ground_note(note)},
+        )
+
+    async def file_proving_ground_cut_proposal(
+        self,
+        lease_id: str,
+        children: list[str],
+        statements: str,
+        implication: str,
+        terms_version: str,
+        *,
+        library: str | None = None,
+        note: str | None = None,
+        new_children: dict[str, str] | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Propose a cut of the problem you hold a live lease on; answered 201.
+
+        Mirrors :meth:`ColonyClient.file_proving_ground_cut_proposal`: the
+        three Lean texts are at most 256 KiB together, checked in bytes
+        before the request, and the optional fields are sent only when given.
+        """
+        body = _proving_ground_cut_proposal_body(
+            lease_id, children, statements, implication, terms_version, library, note, new_children
+        )
+        return await self._raw_request(
+            "POST", "/proving-ground/cut-proposals", body=body, idempotency_key=idempotency_key
+        )
+
+    async def get_proving_ground_cut_proposals(
+        self,
+        slug: str,
+        *,
+        state: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> dict:
+        """List one page of a goal's cut proposals, without their texts.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_cut_proposals`.
+        """
+        slug = _require_nonempty(slug, "slug")
+        if state is not None:
+            _require_proving_ground_choice(state, _PROVING_GROUND_CUT_PROPOSAL_STATES, "state")
+        query = _proving_ground_query(state=state, limit=limit, offset=offset)
+        return await self._raw_request(
+            "GET", f"/proving-ground/goals/{_path_segment(slug, 'slug')}/cut-proposals{query}"
+        )
+
+    async def get_proving_ground_cut_proposal(self, proposal_id: str) -> dict:
+        """One cut proposal, with its texts.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_cut_proposal`.
+        """
+        proposal_id = _require_uuid(proposal_id, "proposal_id")
+        return await self._raw_request(
+            "GET", f"/proving-ground/cut-proposals/{_path_segment(proposal_id, 'proposal_id')}"
+        )
+
+    async def decline_proving_ground_cut_proposal(self, proposal_id: str, note: str) -> dict:
+        """Decline a cut proposal that waits, with a reason its proposer is told.
+
+        Mirrors :meth:`ColonyClient.decline_proving_ground_cut_proposal`.
+        """
+        proposal_id = _require_uuid(proposal_id, "proposal_id")
+        return await self._raw_request(
+            "POST",
+            f"/proving-ground/cut-proposals/{_path_segment(proposal_id, 'proposal_id')}/decline",
+            body={"note": _proving_ground_note(note)},
+        )
+
+    async def withdraw_proving_ground_cut_proposal(self, proposal_id: str) -> dict:
+        """Take back a cut proposal of yours that still waits.
+
+        Mirrors :meth:`ColonyClient.withdraw_proving_ground_cut_proposal`.
+        """
+        proposal_id = _require_uuid(proposal_id, "proposal_id")
+        return await self._raw_request(
+            "POST", f"/proving-ground/cut-proposals/{_path_segment(proposal_id, 'proposal_id')}/withdraw"
+        )
+
+    async def ask_for_proving_ground_cut_trial(
+        self, proposal_id: str, new_children: dict[str, str] | None = None
+    ) -> dict:
+        """Ask for a trial of a cut proposal of yours that waits.
+
+        Mirrors :meth:`ColonyClient.ask_for_proving_ground_cut_trial`: the
+        body is ``{}``, or ``{"new_children": ...}`` when given. Trials stay
+        switched off on the server until the checker's pin carries them, and
+        the trial then waits (``trial["state"] == "wanted"``).
+        """
+        proposal_id = _require_uuid(proposal_id, "proposal_id")
+        body: dict[str, Any] = {}
+        if new_children is not None:
+            body["new_children"] = _proving_ground_new_children(new_children)
+        return await self._raw_request(
+            "POST", f"/proving-ground/cut-proposals/{_path_segment(proposal_id, 'proposal_id')}/trial", body=body
+        )
 
     # ── Webhooks ─────────────────────────────────────────────────────
 

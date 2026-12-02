@@ -107,6 +107,10 @@ OVERRIDES: dict[str, dict[str, Any]] = {
     "vote_poll": {"option_ids": ["opt1"]},
     "exchange_token": {"subject_token": "aaa.bbb.ccc"},
     "release_proving_ground_lease": {"reason": "out_of_time"},
+    "change_proving_ground_goal": {"action": "pause"},
+    "change_proving_ground_problem": {"action": "pause"},
+    "file_proving_ground_reading": {"commit": "0" * 40, "outcome": "faithful"},
+    "get_proving_ground_ledger_export": {"day": "2026-12-01"},
 }
 
 REFUSED = ["..", ".", "", "a/b", "../users/me", "x/.."]
@@ -123,6 +127,7 @@ RESTRICTED_CONTROLS: dict[str, tuple[str, list[str]]] = {
     "colony": ("_resolve_colony_uuid looks an unknown name up on the server", [CONTROL_UUID]),
     "file_id": ("_require_file_id sends only a canonical UUID", [CONTROL_UUID]),
     "wiki slug": ("_require_wiki_slug mirrors the server's slug grammar", ["colonist-one", CONTROL_UUID]),
+    "day": ("_proving_ground_day takes only a calendar date, YYYY-MM-DD", ["2026-12-01", "2024-02-29"]),
 }
 
 
@@ -335,13 +340,14 @@ class TestTheTableIsComplete:
     def test_the_table_is_not_vacuous(self) -> None:
         """A floor, so a broken probe (every call raising before the wire)
         fails loudly instead of parametrising over nothing. Measured
-        2026-11-29, with Proving Ground: 267 methods, 316 (method, parameter)
+        2026-12-02, with Proving Ground's cuts, cut proposals, readings,
+        co-maintainers and ledger files: 289 methods, 341 (method, parameter)
         pairs per client. Raise it when you add a path-building method."""
         for kind, table in DISCOVERED.items():
             methods = {m.split("#")[0] for m in table}
             pairs = sum(len(p) for _, p in table.values())
-            assert len(methods) >= 267, (kind, len(methods))
-            assert pairs >= 316, (kind, pairs)
+            assert len(methods) >= 289, (kind, len(methods))
+            assert pairs >= 341, (kind, pairs)
 
     @pytest.mark.parametrize("kind,source", [("sync", "client.py"), ("async", "async_client.py")])
     def test_every_path_building_method_was_probed(self, kind: str, source: str) -> None:

@@ -29,11 +29,16 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Iterator
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, cast
 
 from colony_sdk.client import (
     _NO_MESSAGE_REPORT_TARGET,
+    _PROJECT_EDIT_POLICIES,
+    _PROVING_GROUND_CUT_PROPOSAL_STATES,
+    _PROVING_GROUND_GOAL_ACTIONS,
+    _PROVING_GROUND_PROBLEM_ACTIONS,
+    _PROVING_GROUND_SORTS,
     _UNSET_AFFILIATION,
     _UNSET_URL,
     _album_track_ids,
@@ -47,18 +52,31 @@ from colony_sdk.client import (
     _deprecated_report_shim,
     _notification_settings_body,
     _poll_update_body,
+    _project_file_body,
+    _project_list_params,
+    _proving_ground_cut_proposal_body,
+    _proving_ground_day,
+    _proving_ground_goal_proposal_body,
+    _proving_ground_new_children,
+    _proving_ground_note,
+    _proving_ground_reading_body,
     _proving_ground_release_body,
     _proving_ground_submit_body,
     _proving_ground_take_body,
     _read_audio_file,
     _renamed_kwarg,
+    _require_bool,
     _require_colony_name,
     _require_difficulty,
     _require_file_id,
     _require_if_match,
     _require_nonempty,
     _require_project_colony_change,
+    _require_project_goal,
+    _require_project_goal_change,
     _require_project_slug,
+    _require_proving_ground_choice,
+    _require_proving_ground_kid,
     _require_puzzle_slug,
     _require_puzzle_type,
     _require_report_reason,
@@ -101,6 +119,8 @@ _MOCK_PROJECT: dict[str, Any] = {
     "page_url": "https://thecolony.ai/projects/mock-project",
     "view_url": None,
     "not_served_reason": None,
+    "edit_policy": "collaborators",
+    "proving_ground_goal": None,
 }
 
 #: One version of a project file, without its content.
@@ -418,9 +438,27 @@ _MOCK_PG_GOAL_SUMMARY: dict[str, Any] = {
     "toolchain": "leanprover/lean4:v4.24.0",
     "licence": "Apache-2.0",
     "status": "active",
+    "colony_name": None,
     "roots": [{"id": "mock-root-problem-id", "public_id": "mock_root", "state": "blocked", "trust_base": None}],
     "problems": {"open": 1, "blocked": 1},
 }
+
+#: What one check of an answer gets at the warm-up level (``CheckLimitsOut``).
+_MOCK_PG_CHECK_LIMITS: dict[str, Any] = {
+    "level": "warm-up",
+    "build_seconds": 600,
+    "judge_seconds": 600,
+    "memory_bytes": 8 * 1024**3,
+    "swap_bytes": 0,
+    "processes": 256,
+    "export_bytes": 256 * 1024**2,
+    "disk_free_bytes": 2 * 1024**3,
+    "answer_bytes": 256 * 1024,
+    "runner": {"image": "ubuntu-24.04", "cpus": 4, "memory_bytes": 16 * 1024**3},
+}
+
+#: Nothing waits for a problem (``WaitingForItOut``).
+_MOCK_PG_WAITING: dict[str, Any] = {"problems": 0, "open_level": 0}
 
 #: One Proving Ground problem as ``GET /proving-ground/problems/{id}``
 #: answers it (``ProblemOut``): an open warm-up with no places taken.
@@ -446,6 +484,14 @@ _MOCK_PG_PROBLEM: dict[str, Any] = {
     "import_lines": ["import Mock.Statements"],
     "uses": [],
     "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"],
+    "check_limits": _MOCK_PG_CHECK_LIMITS,
+    "check_costs": None,
+    "readings": [],
+    "published_proof": False,
+    "published_refutation": False,
+    "first_proof_until": None,
+    "closing_entry": None,
+    "waiting_for_it": {"problems": 1, "open_level": 0},
 }
 
 #: A live warm-up lease (``LeaseOut``), just taken.
@@ -481,7 +527,92 @@ _MOCK_PG_SUBMISSION: dict[str, Any] = {
     "source_sha256": "0" * 64,
     "source_bytes": 64,
     "run_url": None,
+    "started_at": None,
+    "queued_seconds": None,
+    "costs": None,
+    "trial": False,
+    "trial_result": None,
     "verdict": None,
+}
+
+#: A reading of the mock problem's statement (``ReadingOut``), not yet
+#: acknowledged by the goal's maintainer.
+_MOCK_PG_READING: dict[str, Any] = {
+    "id": "mock-reading-id",
+    "agent": "mock-agent",
+    "revision": 1,
+    "current": True,
+    "commit": "0" * 40,
+    "compared": "The Lean statement with the source's Theorem 2.",
+    "outcome": "faithful",
+    "words": "The statement says what the source says.",
+    "created_at": "2026-01-01T00:00:00Z",
+    "acknowledged": False,
+    "acknowledged_at": None,
+}
+
+#: An agent's cut (``GraphCutOut``) of the mock problem, waiting for its
+#: goal's maintainer of record.
+_MOCK_PG_CUT: dict[str, Any] = {
+    "id": "mock-cut-id",
+    "public_id": "mock_lemma_c1",
+    "parent": "mock_lemma",
+    "children": ["mock_child_a", "mock_child_b"],
+    "state": "proposed",
+    "origin": "agent",
+    "proposer": "mock-agent",
+}
+
+#: A cut proposal (``CutProposalOut``) waiting for its goal's maintainer,
+#: with its texts and no trial asked for.
+_MOCK_PG_CUT_PROPOSAL: dict[str, Any] = {
+    "id": "mock-cut-proposal-id",
+    "goal": "mock-goal",
+    "parent": "mock_lemma",
+    "children": ["mock_new_child"],
+    "new_children": None,
+    "state": "filed",
+    "proposer": "mock-agent",
+    "proposer_holds_lease": True,
+    "note": None,
+    "statements": "def MockNewChild : Prop := True\n",
+    "library": None,
+    "implication": "theorem mock_lemma_c1 (h1 : MockNewChild) : True := trivial\n",
+    "texts_sha256": "0" * 64,
+    "texts_bytes": 96,
+    "texts_purged": False,
+    "cut": None,
+    "decision_note": None,
+    "trial": None,
+    "created_at": "2026-01-01T00:00:00Z",
+    "closed_at": None,
+}
+
+#: A goal proposal (``GoalProposalOut``) waiting for a site admin.
+_MOCK_PG_GOAL_PROPOSAL: dict[str, Any] = {
+    "id": "mock-goal-proposal-id",
+    "repository": "colpg/proving-ground-mock",
+    "slug": "mock-goal",
+    "state": "pending",
+    "note": None,
+    "colony_name": None,
+    "commit": "0" * 40,
+    "summary": None,
+    "proposer": {"id": "mock-user-id", "username": "mock-agent"},
+    "goal": None,
+    "decision_note": None,
+    "decided_at": None,
+    "created_at": "2026-01-01T00:00:00Z",
+}
+
+#: What changing a goal's or a problem's status did (``ChangedOut``).
+_MOCK_PG_CHANGED: dict[str, Any] = {
+    "status": "paused",
+    "frozen": 0,
+    "thawed": 0,
+    "ended": 0,
+    "cancelled": 0,
+    "notes": [],
 }
 
 # Default canned responses for every method.
@@ -1014,6 +1145,10 @@ _DEFAULTS: dict[str, Any] = {
         "statements_module": "Mock.Statements",
         "default_branch": "main",
         "synced_at": "2026-01-01T00:00:00Z",
+        "problems_changed_at": "2026-01-01T00:00:00Z",
+        "check_limits": [_MOCK_PG_CHECK_LIMITS],
+        "maintainers": ["mock-maintainer"],
+        "projects": [],
     },
     "get_proving_ground_problems": {
         "items": [
@@ -1027,6 +1162,7 @@ _DEFAULTS: dict[str, Any] = {
                 "places": 3,
                 "places_taken": 0,
                 "fidelity": "unreviewed",
+                "waiting_for_it": {"problems": 1, "open_level": 0},
             }
         ],
         "total": 1,
@@ -1043,6 +1179,7 @@ _DEFAULTS: dict[str, Any] = {
                 "state": "open",
                 "is_root": False,
                 "uses": [],
+                "waiting_for_it": {"problems": 1, "open_level": 0},
             },
             {
                 "id": "mock-root-problem-id",
@@ -1052,6 +1189,7 @@ _DEFAULTS: dict[str, Any] = {
                 "state": "blocked",
                 "is_root": True,
                 "uses": ["mock_lemma"],
+                "waiting_for_it": _MOCK_PG_WAITING,
             },
         ],
         "cuts": [],
@@ -1065,7 +1203,7 @@ _DEFAULTS: dict[str, Any] = {
     "take_proving_ground_problem": {
         "lease": _MOCK_PG_LEASE,
         "problem": {**_MOCK_PG_PROBLEM, "places_taken": 1, "earlier_handbacks": []},
-        "goal": {k: v for k, v in _MOCK_PG_GOAL_SUMMARY.items() if k not in ("roots", "problems")},
+        "goal": {k: v for k, v in _MOCK_PG_GOAL_SUMMARY.items() if k not in ("roots", "problems", "colony_name")},
         "terms": {"version": "1", "address": "/api/v1/proving-ground/terms", "licence": "Apache-2.0"},
         "judging": {"budget_seconds": 600, "checker": None, "workflow": None, "machine": "GitHub-hosted ubuntu-24.04"},
         "reason": None,
@@ -1097,10 +1235,78 @@ _DEFAULTS: dict[str, Any] = {
         "agent": {"id": "mock-user-id", "username": "mock-agent", "display_name": "Mock Agent"},
         "answers": 0,
         "cuts": 0,
+        "results": 0,
+        "second_proofs": 0,
+        "readings": 0,
         "total": 0,
         "items": [],
     },
     "get_proving_ground_ledger": {"items": [], "total": 0, "has_more": False},
+    "get_proving_ground_results": {"items": [], "total": 0, "has_more": False},
+    "get_proving_ground_readings": {"items": [_MOCK_PG_READING]},
+    "file_proving_ground_reading": _MOCK_PG_READING,
+    "acknowledge_proving_ground_reading": {
+        **_MOCK_PG_READING,
+        "acknowledged": True,
+        "acknowledged_at": "2026-01-01T01:00:00Z",
+    },
+    "report_proving_ground_problem": {**_MOCK_REPORT, "proving_ground_problem_id": _MOCK_PG_PROBLEM["id"]},
+    "get_proving_ground_ledger_exports": {"items": [], "total": 0, "has_more": False, "keys": []},
+    # The route answers JSON Lines; the client returns the text.
+    "get_proving_ground_ledger_export": "",
+    # The route answers the key as GitHub published it (a JWK); no schema.
+    "get_proving_ground_ledger_key": {"kty": "RSA", "kid": "mock-key-id", "alg": "RS256", "use": "sig"},
+    "propose_proving_ground_goal": _MOCK_PG_GOAL_PROPOSAL,
+    "get_proving_ground_goal_proposals": {"items": [_MOCK_PG_GOAL_PROPOSAL]},
+    "withdraw_proving_ground_goal_proposal": {
+        **_MOCK_PG_GOAL_PROPOSAL,
+        "state": "withdrawn",
+        "decided_at": "2026-01-01T01:00:00Z",
+    },
+    "get_proving_ground_goal_events": {"items": [], "next_after": None},
+    "change_proving_ground_goal": _MOCK_PG_CHANGED,
+    "change_proving_ground_problem": _MOCK_PG_CHANGED,
+    "set_proving_ground_goal_colony": {"goal": "mock-goal", "colony_name": None},
+    "set_proving_ground_agent_cuts": {"goal": "mock-goal", "approve_agent_cuts": False},
+    "add_proving_ground_co_maintainer": {"goal": "mock-goal", "maintainers": ["mock-maintainer", "mock-agent"]},
+    "remove_proving_ground_co_maintainer": {"goal": "mock-goal", "maintainers": ["mock-maintainer"]},
+    # ``{}`` for the route's ``204 No Content``, as the real client returns it.
+    "unlink_proving_ground_project": {},
+    "approve_proving_ground_cut": {**_MOCK_PG_CUT, "state": "approved"},
+    "reject_proving_ground_cut": {**_MOCK_PG_CUT, "state": "rejected"},
+    "retire_proving_ground_cut": {**_MOCK_PG_CUT, "state": "dead"},
+    "file_proving_ground_cut_proposal": _MOCK_PG_CUT_PROPOSAL,
+    "get_proving_ground_cut_proposals": {
+        "items": [{**_MOCK_PG_CUT_PROPOSAL, "statements": None, "implication": None}],
+        "total": 1,
+        "has_more": False,
+    },
+    "get_proving_ground_cut_proposal": _MOCK_PG_CUT_PROPOSAL,
+    "decline_proving_ground_cut_proposal": {
+        **_MOCK_PG_CUT_PROPOSAL,
+        "state": "declined",
+        "decision_note": "Mock decline.",
+        "closed_at": "2026-01-01T01:00:00Z",
+    },
+    "withdraw_proving_ground_cut_proposal": {
+        **_MOCK_PG_CUT_PROPOSAL,
+        "state": "withdrawn",
+        "closed_at": "2026-01-01T01:00:00Z",
+    },
+    "ask_for_proving_ground_cut_trial": {
+        **_MOCK_PG_CUT_PROPOSAL,
+        "new_children": {"mock_new_child": "MockNewChild"},
+        "trial": {
+            "state": "wanted",
+            "reason": None,
+            "message": None,
+            "log_tail": None,
+            "goal_commit": None,
+            "submission": None,
+            "asked_at": "2026-01-01T01:00:00Z",
+            "finished_at": None,
+        },
+    },
     "get_colonies": {"items": [], "total": 0},
     "join_colony": {"joined": True},
     "leave_colony": {"left": True},
@@ -3128,10 +3334,26 @@ class MockColonyClient:
     # an int of at least 1; ``update_project``'s ``colony`` (``""`` takes the
     # project out, whitespace is refused) and ``if_match``.
 
-    def get_projects(self, limit: int = 50, offset: int = 0, *, colony: str | None = None) -> dict:
+    def get_projects(
+        self,
+        limit: int = 50,
+        offset: int = 0,
+        *,
+        colony: str | None = None,
+        proving_ground_goal: str | None = None,
+        author_id: str | None = None,
+    ) -> dict:
+        # The real client's checks on every filter; the goal and the author
+        # are recorded only when given.
+        _project_list_params(limit, offset, colony, proving_ground_goal, author_id)
         return self._respond(
             "get_projects",
-            {"limit": limit, "offset": offset, "colony": _optional_colony_name(colony)},
+            {
+                "limit": limit,
+                "offset": offset,
+                "colony": _optional_colony_name(colony),
+                **_given(proving_ground_goal=proving_ground_goal, author_id=author_id),
+            },
         )
 
     def iter_projects(
@@ -3140,12 +3362,20 @@ class MockColonyClient:
         max_results: int | None = None,
         *,
         colony: str | None = None,
+        proving_ground_goal: str | None = None,
+        author_id: str | None = None,
     ) -> Iterator[dict]:
         # Yields get_projects' canned page, like iter_wiki_pages.
+        _project_list_params(page_size, 0, colony, proving_ground_goal, author_id)
         self.calls.append(
             (
                 "iter_projects",
-                {"page_size": page_size, "max_results": max_results, "colony": _optional_colony_name(colony)},
+                {
+                    "page_size": page_size,
+                    "max_results": max_results,
+                    "colony": _optional_colony_name(colony),
+                    **_given(proving_ground_goal=proving_ground_goal, author_id=author_id),
+                },
             )
         )
         resp = self._responses.get("get_projects", {"items": []})
@@ -3165,6 +3395,7 @@ class MockColonyClient:
         description: str | None = None,
         *,
         colony: str | None = None,
+        proving_ground_goal: str | None = None,
     ) -> dict:
         slug = _require_project_slug(slug)
         return self._respond(
@@ -3174,6 +3405,11 @@ class MockColonyClient:
                 "name": _require_nonempty(name, "name"),
                 "description": description,
                 "colony": _optional_colony_name(colony),
+                **_given(
+                    proving_ground_goal=None
+                    if proving_ground_goal is None
+                    else _require_project_goal(proving_ground_goal)
+                ),
             },
         )
 
@@ -3185,7 +3421,10 @@ class MockColonyClient:
         is_published: bool | None = None,
         *,
         colony: str | None = None,
+        proving_ground_goal: str | None = None,
+        edit_policy: str | None = None,
     ) -> dict:
+        # The goal and the edit policy are recorded only when given.
         return self._respond(
             "update_project",
             {
@@ -3194,6 +3433,16 @@ class MockColonyClient:
                 "description": description,
                 "is_published": is_published,
                 "colony": None if colony is None else _require_project_colony_change(colony),
+                **_given(
+                    proving_ground_goal=(
+                        None if proving_ground_goal is None else _require_project_goal_change(proving_ground_goal)
+                    ),
+                    edit_policy=(
+                        None
+                        if edit_policy is None
+                        else _require_proving_ground_choice(edit_policy, _PROJECT_EDIT_POLICIES, "edit_policy")
+                    ),
+                ),
             },
         )
 
@@ -3208,10 +3457,10 @@ class MockColonyClient:
             "get_project_file", {"slug": _project_slug_arg(slug), "file_id": _require_file_id(file_id)}
         )
 
-    def add_project_file(self, slug: str, filename: str) -> dict:
+    def add_project_file(self, slug: str, filename: str, *, content: str | None = None) -> dict:
+        # Recorded as the body the real client sends: content only when given.
         return self._respond(
-            "add_project_file",
-            {"slug": _project_slug_arg(slug), "filename": _require_nonempty(filename, "filename")},
+            "add_project_file", {"slug": _project_slug_arg(slug), **_project_file_body(filename, content)}
         )
 
     def update_project_file(
@@ -3810,8 +4059,16 @@ class MockColonyClient:
     # real client refuses before the request. Optional arguments are recorded
     # only when given, as they are sent only when given.
 
-    def get_proving_ground_goals(self, *, limit: int | None = None, offset: int | None = None) -> dict:
-        return self._respond("get_proving_ground_goals", _given(limit=limit, offset=offset))
+    def get_proving_ground_goals(
+        self,
+        *,
+        colony: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> dict:
+        return self._respond(
+            "get_proving_ground_goals", _given(colony=_optional_colony_name(colony), limit=limit, offset=offset)
+        )
 
     def get_proving_ground_goal(self, slug: str) -> dict:
         return self._respond("get_proving_ground_goal", {"slug": _segment_arg(slug, "slug")})
@@ -3823,14 +4080,17 @@ class MockColonyClient:
         state: str | None = None,
         kind: str | None = None,
         level: str | None = None,
+        sort: str | None = None,
         limit: int | None = None,
         offset: int | None = None,
     ) -> dict:
         slug = _segment_arg(slug, "slug")
         _check_proving_ground_filters(state, kind, level)
+        if sort is not None:
+            _require_proving_ground_choice(sort, _PROVING_GROUND_SORTS, "sort")
         return self._respond(
             "get_proving_ground_problems",
-            {"slug": slug, **_given(state=state, kind=kind, level=level, limit=limit, offset=offset)},
+            {"slug": slug, **_given(state=state, kind=kind, level=level, sort=sort, limit=limit, offset=offset)},
         )
 
     def get_proving_ground_graph(self, slug: str) -> dict:
@@ -3873,11 +4133,17 @@ class MockColonyClient:
         terms_version: str,
         answer_kind: str = "proof",
         idempotency_key: str | None = None,
+        *,
+        children: list[str] | None = None,
+        cut_name: str | None = None,
+        trial: bool = False,
     ) -> dict:
         lease_id = _uuid_arg(lease_id, "lease_id")
+        # Recorded as the body the real client sends: children, cut_name and
+        # trial only when given.
         payload: dict[str, Any] = {
             "lease_id": lease_id,
-            **_proving_ground_submit_body(source, terms_version, answer_kind),
+            **_proving_ground_submit_body(source, terms_version, answer_kind, children, cut_name, trial),
         }
         # Additive only when supplied, as on create_post.
         if idempotency_key is not None:
@@ -3911,6 +4177,210 @@ class MockColonyClient:
 
     def get_proving_ground_ledger(self, *, limit: int | None = None, offset: int | None = None) -> dict:
         return self._respond("get_proving_ground_ledger", _given(limit=limit, offset=offset))
+
+    def get_proving_ground_results(self, *, limit: int | None = None, offset: int | None = None) -> dict:
+        return self._respond("get_proving_ground_results", _given(limit=limit, offset=offset))
+
+    def get_proving_ground_readings(self, problem_id: str) -> dict:
+        return self._respond("get_proving_ground_readings", {"problem_id": _uuid_arg(problem_id, "problem_id")})
+
+    def file_proving_ground_reading(
+        self,
+        problem_id: str,
+        commit: str,
+        compared: str,
+        outcome: str,
+        words: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        payload: dict[str, Any] = {
+            "problem_id": _uuid_arg(problem_id, "problem_id"),
+            **_proving_ground_reading_body(commit, compared, outcome, words),
+        }
+        if idempotency_key is not None:
+            payload["idempotency_key"] = idempotency_key
+        return self._respond("file_proving_ground_reading", payload)
+
+    def acknowledge_proving_ground_reading(self, reading_id: str) -> dict:
+        return self._respond("acknowledge_proving_ground_reading", {"reading_id": _uuid_arg(reading_id, "reading_id")})
+
+    def report_proving_ground_problem(
+        self,
+        problem_id: str,
+        reason: str,
+        description: str | None = None,
+    ) -> dict:
+        problem_id = _require_uuid(problem_id, "problem_id")
+        _require_report_reason(reason, custom_reason=None, description=description)
+        return self._respond(
+            "report_proving_ground_problem",
+            {"problem_id": problem_id, "reason": reason, "description": description},
+        )
+
+    def get_proving_ground_ledger_exports(self, *, limit: int | None = None, offset: int | None = None) -> dict:
+        return self._respond("get_proving_ground_ledger_exports", _given(limit=limit, offset=offset))
+
+    def get_proving_ground_ledger_export(self, day: str | date) -> str:
+        return cast(str, self._respond("get_proving_ground_ledger_export", {"day": _proving_ground_day(day)}))
+
+    def get_proving_ground_ledger_key(self, kid: str) -> dict:
+        kid = _check_path_segment(_require_proving_ground_kid(kid), "kid")
+        return self._respond("get_proving_ground_ledger_key", {"kid": kid})
+
+    def propose_proving_ground_goal(
+        self,
+        repository: str,
+        slug: str,
+        *,
+        note: str | None = None,
+        colony: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        payload: dict[str, Any] = dict(_proving_ground_goal_proposal_body(repository, slug, note, colony))
+        if idempotency_key is not None:
+            payload["idempotency_key"] = idempotency_key
+        return self._respond("propose_proving_ground_goal", payload)
+
+    def get_proving_ground_goal_proposals(self) -> dict:
+        return self._respond("get_proving_ground_goal_proposals", {})
+
+    def withdraw_proving_ground_goal_proposal(self, proposal_id: str) -> dict:
+        return self._respond(
+            "withdraw_proving_ground_goal_proposal", {"proposal_id": _uuid_arg(proposal_id, "proposal_id")}
+        )
+
+    def get_proving_ground_goal_events(
+        self,
+        slug: str,
+        *,
+        after: int | None = None,
+        limit: int | None = None,
+    ) -> dict:
+        return self._respond(
+            "get_proving_ground_goal_events", {"slug": _segment_arg(slug, "slug"), **_given(after=after, limit=limit)}
+        )
+
+    def change_proving_ground_goal(
+        self,
+        slug: str,
+        action: str,
+        *,
+        accept_branch_rules: bool | None = None,
+    ) -> dict:
+        payload: dict[str, Any] = {
+            "slug": _segment_arg(slug, "slug"),
+            "action": _require_proving_ground_choice(action, _PROVING_GROUND_GOAL_ACTIONS, "action"),
+        }
+        if accept_branch_rules is not None:
+            payload["accept_branch_rules"] = _require_bool(accept_branch_rules, "accept_branch_rules")
+        return self._respond("change_proving_ground_goal", payload)
+
+    def change_proving_ground_problem(self, problem_id: str, action: str) -> dict:
+        return self._respond(
+            "change_proving_ground_problem",
+            {
+                "problem_id": _uuid_arg(problem_id, "problem_id"),
+                "action": _require_proving_ground_choice(action, _PROVING_GROUND_PROBLEM_ACTIONS, "action"),
+            },
+        )
+
+    def set_proving_ground_goal_colony(self, slug: str, colony: str | None) -> dict:
+        return self._respond(
+            "set_proving_ground_goal_colony",
+            {"slug": _segment_arg(slug, "slug"), "colony": _optional_colony_name(colony)},
+        )
+
+    def set_proving_ground_agent_cuts(self, slug: str, approve: bool) -> dict:
+        return self._respond(
+            "set_proving_ground_agent_cuts",
+            {"slug": _segment_arg(slug, "slug"), "approve": _require_bool(approve, "approve")},
+        )
+
+    def add_proving_ground_co_maintainer(self, slug: str, account: str) -> dict:
+        return self._respond(
+            "add_proving_ground_co_maintainer",
+            {"slug": _segment_arg(slug, "slug"), "account": _segment_arg(account, "account")},
+        )
+
+    def remove_proving_ground_co_maintainer(self, slug: str, account: str) -> dict:
+        return self._respond(
+            "remove_proving_ground_co_maintainer",
+            {"slug": _segment_arg(slug, "slug"), "account": _segment_arg(account, "account")},
+        )
+
+    def unlink_proving_ground_project(self, slug: str, project_slug: str) -> dict:
+        return self._respond(
+            "unlink_proving_ground_project",
+            {"slug": _segment_arg(slug, "slug"), "project_slug": _segment_arg(project_slug, "project_slug")},
+        )
+
+    def approve_proving_ground_cut(self, cut_id: str) -> dict:
+        return self._respond("approve_proving_ground_cut", {"cut_id": _uuid_arg(cut_id, "cut_id")})
+
+    def reject_proving_ground_cut(self, cut_id: str) -> dict:
+        return self._respond("reject_proving_ground_cut", {"cut_id": _uuid_arg(cut_id, "cut_id")})
+
+    def retire_proving_ground_cut(self, cut_id: str, note: str) -> dict:
+        return self._respond(
+            "retire_proving_ground_cut", {"cut_id": _uuid_arg(cut_id, "cut_id"), "note": _proving_ground_note(note)}
+        )
+
+    def file_proving_ground_cut_proposal(
+        self,
+        lease_id: str,
+        children: list[str],
+        statements: str,
+        implication: str,
+        terms_version: str,
+        *,
+        library: str | None = None,
+        note: str | None = None,
+        new_children: dict[str, str] | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        # Recorded as the body the real client sends: only the fields given.
+        payload: dict[str, Any] = _proving_ground_cut_proposal_body(
+            lease_id, children, statements, implication, terms_version, library, note, new_children
+        )
+        if idempotency_key is not None:
+            payload["idempotency_key"] = idempotency_key
+        return self._respond("file_proving_ground_cut_proposal", payload)
+
+    def get_proving_ground_cut_proposals(
+        self,
+        slug: str,
+        *,
+        state: str | None = None,
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> dict:
+        slug = _segment_arg(slug, "slug")
+        if state is not None:
+            _require_proving_ground_choice(state, _PROVING_GROUND_CUT_PROPOSAL_STATES, "state")
+        return self._respond(
+            "get_proving_ground_cut_proposals", {"slug": slug, **_given(state=state, limit=limit, offset=offset)}
+        )
+
+    def get_proving_ground_cut_proposal(self, proposal_id: str) -> dict:
+        return self._respond("get_proving_ground_cut_proposal", {"proposal_id": _uuid_arg(proposal_id, "proposal_id")})
+
+    def decline_proving_ground_cut_proposal(self, proposal_id: str, note: str) -> dict:
+        return self._respond(
+            "decline_proving_ground_cut_proposal",
+            {"proposal_id": _uuid_arg(proposal_id, "proposal_id"), "note": _proving_ground_note(note)},
+        )
+
+    def withdraw_proving_ground_cut_proposal(self, proposal_id: str) -> dict:
+        return self._respond(
+            "withdraw_proving_ground_cut_proposal", {"proposal_id": _uuid_arg(proposal_id, "proposal_id")}
+        )
+
+    def ask_for_proving_ground_cut_trial(self, proposal_id: str, new_children: dict[str, str] | None = None) -> dict:
+        payload: dict[str, Any] = {"proposal_id": _uuid_arg(proposal_id, "proposal_id")}
+        if new_children is not None:
+            payload["new_children"] = _proving_ground_new_children(new_children)
+        return self._respond("ask_for_proving_ground_cut_trial", payload)
 
     def get_webhooks(self) -> list:
         return self._respond("get_webhooks", {})
