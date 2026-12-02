@@ -4222,9 +4222,7 @@ class MockColonyClient:
     def get_proving_ground_ledger_exports(self, *, limit: int | None = None, offset: int | None = None) -> dict:
         return self._respond("get_proving_ground_ledger_exports", _given(limit=limit, offset=offset))
 
-    def get_proving_ground_ledger_checkpoints(
-        self, *, limit: int | None = None, offset: int | None = None
-    ) -> dict:
+    def get_proving_ground_ledger_checkpoints(self, *, limit: int | None = None, offset: int | None = None) -> dict:
         return self._respond("get_proving_ground_ledger_checkpoints", _given(limit=limit, offset=offset))
 
     def get_proving_ground_ledger_export(self, day: str | date) -> str:

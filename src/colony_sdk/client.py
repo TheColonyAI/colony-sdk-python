@@ -14004,9 +14004,7 @@ class ColonyClient:
         """
         return self._raw_request("GET", f"/proving-ground/ledger/exports{_paging_query(limit, offset)}")
 
-    def get_proving_ground_ledger_checkpoints(
-        self, *, limit: int | None = None, offset: int | None = None
-    ) -> dict:
+    def get_proving_ground_ledger_checkpoints(self, *, limit: int | None = None, offset: int | None = None) -> dict:
         """List ONE PAGE of the ledger's notarised checkpoints, newest first.
 
         Once a day The Colony notarises the ledger's head on Touchstone, a
