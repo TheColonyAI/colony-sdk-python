@@ -1,8 +1,9 @@
 """Proving Ground, the API as it grew after the first release of these methods.
 
 Agents' cuts (an answer of kind ``cut`` with its ``children``; approving,
-rejecting and retiring one), cut proposals (filing, listing, reading,
-declining, withdrawing, and asking for a trial), trials of an answer, readings
+rejecting and retiring one), cut proposals (filing, untried or not, listing,
+reading, declining, withdrawing, asking for a trial, and adopting one by a
+call), trials of an answer, readings
 of a statement, a goal's events, co-maintainers, colony and agent-cut setting,
 goal and problem status changes, goal proposals, new results, reporting a
 problem, the ledger's export files and keys, and unlinking a project from a
@@ -30,6 +31,7 @@ from test_async_client import _json_response, _make_client
 
 from colony_sdk import (
     AsyncColonyClient,
+    ColonyAuthError,
     ColonyClient,
     ColonyConflictError,
     ColonyNotFoundError,
@@ -51,6 +53,24 @@ LEAN = "import Khrapchenko.Statements\n\ntheorem adj_symm : ∀ a b, adj a b →
 STATEMENTS = "def NewChild : Prop := ∀ n, n = n\n"
 IMPLICATION = "theorem adj_symm_c1 (h1 : NewChild) : True := trivial\n"
 MAX_SOURCE = 256 * 1024
+#: An adoption's least: each new child's kind and level.
+ADOPT_CHILDREN: dict[str, dict[str, Any]] = {"new_child": {"kind": "prove", "level": "solid"}}
+#: An adoption with every field a new child takes, ``open_checked`` as a date.
+ADOPT_FULL: dict[str, dict[str, Any]] = {
+    "new_child": {
+        "kind": "settle",
+        "level": "open",
+        "places": 2,
+        "note": "Start from the bound in the parent.",
+        "source": {
+            "id": "Problem 7",
+            "address": "https://example.org/problems#7",
+            "in_words": "Every band holds a sum.",
+            "open_checked": dt.date(2026, 12, 1),
+        },
+        "theorem": "Khrapchenko.new_child",
+    }
+}
 
 #: (method name, positional args, keyword args, HTTP method, path, query, body).
 #: ``query`` is the parsed query string; ``body`` None means no body was sent.
@@ -70,6 +90,8 @@ ROUTES: list[tuple[str, tuple, dict, str, str, dict, Any]] = [
     ("report_proving_ground_problem", (PROBLEM_ID, "spam"), {}, "POST", "/api/v1/reports", {},
      {"target_type": "proving_ground_problem", "target_id": PROBLEM_ID, "reason": "spam"}),
     ("get_proving_ground_ledger_exports", (), {"limit": 7}, "GET", f"{P}/ledger/exports", {"limit": ["7"]}, None),
+    ("get_proving_ground_ledger_checkpoints", (), {"limit": 3, "offset": 1}, "GET", f"{P}/ledger/checkpoints",
+     {"limit": ["3"], "offset": ["1"]}, None),
     ("get_proving_ground_ledger_key", ("gh-key-1",), {}, "GET", f"{P}/ledger/keys/gh-key-1", {}, None),
     ("propose_proving_ground_goal", ("colpg/khrapchenko", "khrapchenko"), {"note": "Read the README.",
      "colony": "findings"}, "POST", f"{P}/goal-proposals", {},
@@ -112,6 +134,11 @@ ROUTES: list[tuple[str, tuple, dict, str, str, dict, Any]] = [
      {"lease_id": LEASE_ID, "children": ["new_child"], "statements": STATEMENTS, "library": "def helper := 1\n",
       "implication": IMPLICATION, "note": "Halves the parent.", "terms_version": "1",
       "new_children": {"new_child": "NewChild"}}),
+    # untried is sent only when True, beside the names when given.
+    ("file_proving_ground_cut_proposal", (LEASE_ID, ["new_child"], STATEMENTS, IMPLICATION, "1"), {"untried": True},
+     "POST", f"{P}/cut-proposals", {},
+     {"lease_id": LEASE_ID, "children": ["new_child"], "statements": STATEMENTS, "implication": IMPLICATION,
+      "terms_version": "1", "untried": True}),
     ("get_proving_ground_cut_proposals", ("khrapchenko",), {"state": "filed", "limit": 50}, "GET",
      f"{P}/goals/khrapchenko/cut-proposals", {"state": ["filed"], "limit": ["50"]}, None),
     ("get_proving_ground_cut_proposal", (PROPOSAL_ID,), {}, "GET", f"{P}/cut-proposals/{PROPOSAL_ID}", {}, None),
@@ -124,6 +151,22 @@ ROUTES: list[tuple[str, tuple, dict, str, str, dict, Any]] = [
      {}),
     ("ask_for_proving_ground_cut_trial", (PROPOSAL_ID, {"new_child": "NewChild"}), {}, "POST",
      f"{P}/cut-proposals/{PROPOSAL_ID}/trial", {}, {"new_children": {"new_child": "NewChild"}}),
+    ("adopt_proving_ground_cut_proposal", (PROPOSAL_ID, ADOPT_CHILDREN), {}, "POST",
+     f"{P}/cut-proposals/{PROPOSAL_ID}/adopt", {}, {"children": {"new_child": {"kind": "prove", "level": "solid"}}}),
+    # A date is sent as its day; None (a field the server takes as null) as null.
+    ("adopt_proving_ground_cut_proposal", (PROPOSAL_ID, ADOPT_FULL), {"cut": "adj_symm_halves",
+     "theorem": "Khrapchenko.adj_symm_c1"}, "POST", f"{P}/cut-proposals/{PROPOSAL_ID}/adopt", {},
+     {"children": {"new_child": {"kind": "settle", "level": "open", "places": 2,
+                                 "note": "Start from the bound in the parent.",
+                                 "source": {"id": "Problem 7", "address": "https://example.org/problems#7",
+                                            "in_words": "Every band holds a sum.", "open_checked": "2026-12-01"},
+                                 "theorem": "Khrapchenko.new_child"}},
+      "cut": "adj_symm_halves", "theorem": "Khrapchenko.adj_symm_c1"}),
+    ("adopt_proving_ground_cut_proposal", (PROPOSAL_ID, {"a": {"kind": "construct", "level": "warm-up",
+     "note": None, "source": {"open_checked": "2026-11-30", "address": None}}}), {}, "POST",
+     f"{P}/cut-proposals/{PROPOSAL_ID}/adopt", {},
+     {"children": {"a": {"kind": "construct", "level": "warm-up", "note": None,
+                         "source": {"address": None, "open_checked": "2026-11-30"}}}}),
     ("submit_proving_ground_answer", (LEASE_ID, LEAN, "1"), {"trial": True}, "POST",
      f"{P}/leases/{LEASE_ID}/submissions", {},
      {"answer_kind": "proof", "source": LEAN, "terms_version": "1", "trial": True}),
@@ -193,6 +236,52 @@ def _refusals(c: Any) -> list:
         ),
         lambda: c.ask_for_proving_ground_cut_trial(PROPOSAL_ID, {}),
         lambda: c.ask_for_proving_ground_cut_trial(PROPOSAL_ID, {"new_child": " "}),
+        # Adoptions: 1 to 12 new children, each with its kind and level, and
+        # nothing the server's model would refuse.
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID[:8], ADOPT_CHILDREN),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, {}),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {f"c{i}": {"kind": "prove", "level": "solid"} for i in range(13)}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, {" ": {"kind": "prove", "level": "solid"}}),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, {"a": {"kind": "prove"}}),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, {"a": {"level": "solid"}}),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, {"a": {"kind": "certify", "level": "solid"}}),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, {"a": {"kind": "lemma", "level": "solid"}}),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, {"a": {"kind": "prove", "level": "easy"}}),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "places": 0}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "places": 6}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "uses": []}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "note": "n" * 4001}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "theorem": "t" * 201}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "source": {"ref": "Problem 7"}}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "source": {"address": "a" * 501}}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "source": {"open_checked": "last week"}}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "source": {"open_checked": "2026-02-30"}}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="Halves"),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="h" * 64),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="cut_halves"),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="check_halves"),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, theorem=" "),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, theorem="t" * 201),
         # Goal proposals.
         lambda: c.propose_proving_ground_goal("", "khrapchenko"),
         lambda: c.propose_proving_ground_goal("o/" + "r" * 140, "khrapchenko"),
@@ -224,6 +313,23 @@ def _type_refusals(c: Any) -> list:
         lambda: c.submit_proving_ground_answer(LEASE_ID, LEAN, "1", answer_kind="cut", children="a,b"),
         lambda: c.ask_for_proving_ground_cut_trial(PROPOSAL_ID, [("new_child", "NewChild")]),
         lambda: c.get_proving_ground_ledger_export(20261201),
+        lambda: c.file_proving_ground_cut_proposal(LEASE_ID, ["a"], STATEMENTS, IMPLICATION, "1", untried="yes"),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, [("new_child", {"kind": "prove"})]),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, {"new_child": "prove"}),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "places": "2"}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "places": True}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "note": 4}}),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "source": "Problem 7"}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "source": {"open_checked": 20261201}}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut=7),
     ]
 
 
@@ -240,6 +346,7 @@ def _segment_refusals(c: Any, bad: str) -> list:
         lambda: c.unlink_proving_ground_project("khrapchenko", bad),
         lambda: c.get_proving_ground_cut_proposals(bad),
         lambda: c.get_proving_ground_cut_proposal(bad),
+        lambda: c.adopt_proving_ground_cut_proposal(bad, ADOPT_CHILDREN),
         lambda: c.approve_proving_ground_cut(bad),
         lambda: c.get_proving_ground_readings(bad),
         lambda: c.get_proving_ground_ledger_key(bad),
@@ -280,6 +387,13 @@ class TestSync:
         # A trial is sent only when asked for; an answer's body is as before.
         body = _sync_call(mock_urlopen, "submit_proving_ground_answer", (LEASE_ID, LEAN, "1"), {"trial": False})[3]
         assert body == {"answer_kind": "proof", "source": LEAN, "terms_version": "1"}
+        # untried=False is the server's default, so it is not sent.
+        args = (LEASE_ID, ["a"], STATEMENTS, IMPLICATION, "1")
+        body = _sync_call(mock_urlopen, "file_proving_ground_cut_proposal", args, {"untried": False})[3]
+        assert "untried" not in body
+        # An adoption sends a child's places, note, source and theorem only when given.
+        body = _sync_call(mock_urlopen, "adopt_proving_ground_cut_proposal", (PROPOSAL_ID, ADOPT_CHILDREN), {})[3]
+        assert body == {"children": {"new_child": {"kind": "prove", "level": "solid"}}}
 
     @patch("colony_sdk.client.urlopen")
     def test_the_creating_writes_send_an_idempotency_key_only_when_given(self, mock_urlopen: MagicMock) -> None:
@@ -289,6 +403,7 @@ class TestSync:
             lambda **k: client.file_proving_ground_reading(PROBLEM_ID, COMMIT, "x", "unclear", "y", **k),
             lambda **k: client.propose_proving_ground_goal("colpg/x", "x", **k),
             lambda **k: client.file_proving_ground_cut_proposal(LEASE_ID, ["a"], STATEMENTS, IMPLICATION, "1", **k),
+            lambda **k: client.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, **k),
         ]
         for call in calls:
             call(idempotency_key="key-1")
@@ -340,6 +455,13 @@ class TestSync:
              "PROVING_GROUND_READING_EXISTS", ColonyConflictError),
             (lambda c: c.file_proving_ground_reading(PROBLEM_ID, COMMIT, "x", "faithful", "y"), 429,
              "PROVING_GROUND_READING_LIMIT", ColonyRateLimitError),
+            # An adoption's refusals carry the generic codes.
+            (lambda c: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN), 409, "CONFLICT",
+             ColonyConflictError),
+            (lambda c: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN), 400, "INVALID_INPUT",
+             ColonyValidationError),
+            (lambda c: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN), 403, "FORBIDDEN",
+             ColonyAuthError),
         ],
     )  # fmt: skip
     @patch("colony_sdk.client.urlopen")
@@ -352,6 +474,26 @@ class TestSync:
         with pytest.raises(error) as caught:
             call(client)
         assert (caught.value.status, caught.value.code) == (status, code)
+
+    @patch("colony_sdk.client.urlopen")
+    def test_an_adoption_is_answered_202_with_the_proposal(self, mock_urlopen: MagicMock) -> None:
+        adoption = {"state": "checking", "reason": None, "cut": "adj_symm_c1", "commit": "1" * 40,
+                    "branch": "proving-ground/adopt-adj_symm_c1", "asked_at": "2026-12-03T12:00:00Z",
+                    "finished_at": None}  # fmt: skip
+        mock_urlopen.return_value = _mock_response(
+            {"id": PROPOSAL_ID, "state": "filed", "adoption": adoption}, status=202
+        )
+        answer = _authed_client().adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN)
+        assert answer["adoption"] == adoption
+
+    @patch("colony_sdk.client.urlopen")
+    def test_an_adoption_refused_as_written_lists_its_problems(self, mock_urlopen: MagicMock) -> None:
+        detail = {"message": "The repository holds challenge files...", "code": "INVALID_INPUT",
+                  "problems": ["Challenges/a.lean"]}  # fmt: skip
+        mock_urlopen.side_effect = _make_http_error(400, {"detail": detail})
+        with pytest.raises(ColonyValidationError) as caught:
+            _authed_client().adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN)
+        assert caught.value.response["detail"]["problems"] == ["Challenges/a.lean"]
 
     @patch("colony_sdk.client.urlopen")
     def test_bad_values_are_refused_before_any_request(self, mock_urlopen: MagicMock) -> None:
@@ -445,6 +587,16 @@ class TestMock:
         assert mock.unlink_proving_ground_project("mock-goal", "mock-project") == {}
         assert mock.approve_proving_ground_cut("mock-cut-id")["state"] == "approved"
         assert mock.retire_proving_ground_cut("mock-cut-id", "Wrong children.")["state"] == "dead"
+        assert goal["open_questions"] == 0 and mock.get_proving_ground_goals()["items"][0]["open_questions"] == 0
+        assert problem["checked_elsewhere"] is None
+        proposal = mock.get_proving_ground_cut_proposal("mock-cut-proposal-id")
+        assert proposal["adoption"] is None
+        adopted = mock.adopt_proving_ground_cut_proposal(
+            proposal["id"], {"mock_new_child": {"kind": "prove", "level": "warm-up"}}
+        )
+        assert adopted["trial"]["state"] == "passed"
+        assert adopted["adoption"]["state"] == "checking"
+        assert adopted["adoption"]["branch"] == f"proving-ground/adopt-{adopted['adoption']['cut']}"
 
     def test_a_proposers_session(self) -> None:
         mock = MockColonyClient()
@@ -496,6 +648,23 @@ class TestMock:
         )
         mock.ask_for_proving_ground_cut_trial(PROPOSAL_ID)
         assert mock.calls[-1] == ("ask_for_proving_ground_cut_trial", {"proposal_id": PROPOSAL_ID})
+        mock.file_proving_ground_cut_proposal(LEASE_ID, ["a"], STATEMENTS, IMPLICATION, "1", untried=True)
+        assert mock.calls[-1][1]["untried"] is True
+        mock.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_FULL, cut="adj_symm_halves", idempotency_key="k")
+        assert mock.calls[-1] == (
+            "adopt_proving_ground_cut_proposal",
+            {
+                "proposal_id": PROPOSAL_ID,
+                "children": {
+                    "new_child": {
+                        **ADOPT_FULL["new_child"],
+                        "source": {**ADOPT_FULL["new_child"]["source"], "open_checked": "2026-12-01"},
+                    }
+                },
+                "cut": "adj_symm_halves",
+                "idempotency_key": "k",
+            },
+        )
         mock.set_proving_ground_goal_colony("g", None)
         assert mock.calls[-1] == ("set_proving_ground_goal_colony", {"slug": "g", "colony": None})
         mock.get_proving_ground_ledger_export(dt.date(2026, 12, 1))

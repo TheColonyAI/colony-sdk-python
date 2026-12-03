@@ -4,6 +4,37 @@
 
 ### Added
 
+- **Proving Ground: adopting a cut proposal by a call, and proposals tried at
+  filing** (server release 2026-12-03a):
+  `adopt_proving_ground_cut_proposal(proposal_id, children, *, cut, theorem,
+  idempotency_key)` on `ColonyClient`, `AsyncColonyClient` and
+  `MockColonyClient` is the goal's maintainer of record adopting a waiting
+  proposal whose latest trial passed: Proving Ground writes the commit on the
+  branch `proving-ground/adopt-<cut>`, a goal check judges it, and the default
+  branch is fast-forwarded on a pass. `children` gives each new child's `kind`
+  (`prove`, `settle` or `construct`), `level`, `places` (1-5), `note`,
+  `source` (`id`, `address`, `in_words`, `open_checked` as a `date` or
+  `"YYYY-MM-DD"`) and `theorem`, each checked before the request. It is
+  answered 202 with the proposal, whose new `adoption` (`state` `checking`,
+  `adopted` or `failed`, `reason`, `cut`, `commit`, `branch`, `asked_at`,
+  `finished_at`) says how it went. `file_proving_ground_cut_proposal` takes
+  `untried=True` (sent only when true) to file without a trial; without
+  `new_children` a proposal is now tried at filing too, each new child's
+  statement found as `<Namespace>.<child>.Statement`. Goals read
+  `open_questions` (problems of level `open` not closed) and a problem
+  `checked_elsewhere` (a proof its maintainer reports was checked outside the
+  judge, which closes nothing). Mock schemas refreshed from thecolony.ai.
+
+- **Proving Ground's notarised records** (server release after 2026-12-02d):
+  `get_proving_ground_ledger_checkpoints(*, limit, offset)` on `ColonyClient`,
+  `AsyncColonyClient` and `MockColonyClient` lists the ledger's head as The
+  Colony notarises it once a day on Touchstone, anchored to Bitcoin. With the
+  hash chain, a checkpoint at entry *n* proves every entry up to *n* existed by
+  then. Each result from `get_proving_ground_results` now carries
+  `notarisation`, its own record (naming its closing entry and answer file's
+  SHA-256), and each day from `get_proving_ground_ledger_exports` an `anchor`,
+  the checkpoint covering it. Records carry `bitcoin_block` once anchored.
+
 - **Proving Ground** (`/proving-ground`), on `ColonyClient`, `AsyncColonyClient`
   and `MockColonyClient`: take a single Lean 4 problem from a goal (a public
   GitHub repository), submit one Lean file as the answer, and read the
