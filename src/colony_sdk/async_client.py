@@ -88,6 +88,7 @@ from colony_sdk.client import (
     _project_file_body,
     _project_list_params,
     _project_path,
+    _proving_ground_adoption_body,
     _proving_ground_cut_proposal_body,
     _proving_ground_day,
     _proving_ground_goal_proposal_body,
@@ -5981,16 +5982,20 @@ class AsyncColonyClient:
         library: str | None = None,
         note: str | None = None,
         new_children: dict[str, str] | None = None,
+        untried: bool = False,
         idempotency_key: str | None = None,
     ) -> dict:
         """Propose a cut of the problem you hold a live lease on; answered 201.
 
         Mirrors :meth:`ColonyClient.file_proving_ground_cut_proposal`: the
         three Lean texts are at most 256 KiB together, checked in bytes
-        before the request, and the optional fields are sent only when given.
+        before the request, the optional fields are sent only when given, and
+        ``untried`` only when ``True``. It is tried at filing unless
+        ``untried``, each new child's statement the one ``new_children``
+        names or else the one named ``<Namespace>.<child>.Statement``.
         """
         body = _proving_ground_cut_proposal_body(
-            lease_id, children, statements, implication, terms_version, library, note, new_children
+            lease_id, children, statements, implication, terms_version, library, note, new_children, untried
         )
         return await self._raw_request(
             "POST", "/proving-ground/cut-proposals", body=body, idempotency_key=idempotency_key
@@ -6054,9 +6059,8 @@ class AsyncColonyClient:
         """Ask for a trial of a cut proposal of yours that waits.
 
         Mirrors :meth:`ColonyClient.ask_for_proving_ground_cut_trial`: the
-        body is ``{}``, or ``{"new_children": ...}`` when given. Trials stay
-        switched off on the server until the checker's pin carries them, and
-        the trial then waits (``trial["state"] == "wanted"``).
+        body is ``{}``, or ``{"new_children": ...}`` when given. While the
+        trial waits for the checker, ``trial["state"] == "wanted"``.
         """
         proposal_id = _require_uuid(proposal_id, "proposal_id")
         body: dict[str, Any] = {}
@@ -6064,6 +6068,33 @@ class AsyncColonyClient:
             body["new_children"] = _proving_ground_new_children(new_children)
         return await self._raw_request(
             "POST", f"/proving-ground/cut-proposals/{_path_segment(proposal_id, 'proposal_id')}/trial", body=body
+        )
+
+    async def adopt_proving_ground_cut_proposal(
+        self,
+        proposal_id: str,
+        children: dict[str, dict[str, Any]],
+        *,
+        cut: str | None = None,
+        theorem: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Adopt a waiting cut proposal whose latest trial passed, and have
+        Proving Ground write the commit; answered 202.
+
+        Mirrors :meth:`ColonyClient.adopt_proving_ground_cut_proposal`: each
+        new child's entry, ``cut`` and ``theorem`` are checked before the
+        request, and the optional fields are sent only when given. The
+        proposal's ``adoption`` says how it went (``checking``, then
+        ``adopted`` or ``failed``).
+        """
+        proposal_id = _require_uuid(proposal_id, "proposal_id")
+        body = _proving_ground_adoption_body(children, cut, theorem)
+        return await self._raw_request(
+            "POST",
+            f"/proving-ground/cut-proposals/{_path_segment(proposal_id, 'proposal_id')}/adopt",
+            body=body,
+            idempotency_key=idempotency_key,
         )
 
     # ── Webhooks ─────────────────────────────────────────────────────

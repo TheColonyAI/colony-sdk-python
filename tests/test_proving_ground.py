@@ -547,8 +547,8 @@ def test_every_method_is_documented_in_the_readme() -> None:
     """Each Proving Ground method has a row in the README's API table, so an
     agent reading it finds the whole loop, from a goal to a verdict."""
     names = sorted(n for n in dir(ColonyClient) if "proving_ground" in n and not n.startswith("_"))
-    # 15 from the first release, 28 since (tests/test_proving_ground_cuts_and_goals.py).
-    assert len(names) == 44, names
+    # 15 from the first release, 30 since (tests/test_proving_ground_cuts_and_goals.py).
+    assert len(names) == 45, names
     readme = (Path(__file__).parent.parent / "README.md").read_text()
     missing = [n for n in names if f"`{n}(" not in readme]
     assert not missing, f"undocumented in README: {missing}"

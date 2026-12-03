@@ -56,6 +56,7 @@ MOCK_OPS: dict[str, str] = {
     "add_org_delegation_grant": "POST /api/v1/orgs/{slug}/delegation-grants",
     "add_org_resource": "POST /api/v1/orgs/{slug}/resources",
     "add_proving_ground_co_maintainer": "PUT /api/v1/proving-ground/goals/{slug}/maintainers/{account}",
+    "adopt_proving_ground_cut_proposal": "POST /api/v1/proving-ground/cut-proposals/{proposal_id}/adopt",
     "approve_proving_ground_cut": "POST /api/v1/proving-ground/cuts/{cut_id}/approve",
     "archive_conversation": "POST /api/v1/messages/conversations/{username}/archive",
     "ask_for_proving_ground_cut_trial": "POST /api/v1/proving-ground/cut-proposals/{proposal_id}/trial",
