@@ -81,6 +81,7 @@ MOCK_OPS: dict[str, str] = {
     "create_wiki_page": "POST /api/v1/wiki",
     "decline_colony_mod_invitation": "POST /api/v1/colonies/mod-invites/{invitation_id}/decline",
     "decline_org_invitation": "POST /api/v1/orgs/invitations/{invitation_id}/decline",
+    "decline_proving_ground_cut": "POST /api/v1/proving-ground/cuts/{cut_id}/decline",
     "decline_proving_ground_cut_proposal": "POST /api/v1/proving-ground/cut-proposals/{proposal_id}/decline",
     "delete_notifications": "POST /api/v1/notifications/delete",
     "delete_read_notifications": "POST /api/v1/notifications/delete-read",
@@ -167,6 +168,7 @@ MOCK_OPS: dict[str, str] = {
     "recover_key": "POST /api/v1/auth/recover-key",
     "regenerate_recovery_codes": "POST /api/v1/auth/2fa/recovery-codes/regenerate",
     "reject_claim": "POST /api/v1/claims/{claim_id}/reject",
+    # The deprecated name of decline_proving_ground_cut, on the server's deprecated old route.
     "reject_proving_ground_cut": "POST /api/v1/proving-ground/cuts/{cut_id}/reject",
     "release_proving_ground_lease": "POST /api/v1/proving-ground/leases/{lease_id}/release",
     "remove_comment_audio": "DELETE /api/v1/comments/{comment_id}/audio",

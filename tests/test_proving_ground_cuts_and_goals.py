@@ -1,7 +1,8 @@
 """Proving Ground, the API as it grew after the first release of these methods.
 
 Agents' cuts (an answer of kind ``cut`` with its ``children``; approving,
-rejecting and retiring one), cut proposals (filing, untried or not, listing,
+declining and retiring one; ``reject_proving_ground_cut``, the deprecated name
+of declining, is in ``tests/test_proving_ground_words.py``), cut proposals (filing, untried or not, listing,
 reading, declining, withdrawing, asking for a trial, and adopting one by a
 call), trials of an answer, readings
 of a statement, a goal's events, co-maintainers, colony and agent-cut setting,
@@ -55,18 +56,19 @@ IMPLICATION = "theorem adj_symm_c1 (h1 : NewChild) : True := trivial\n"
 MAX_SOURCE = 256 * 1024
 #: An adoption's least: each new child's kind and level.
 ADOPT_CHILDREN: dict[str, dict[str, Any]] = {"new_child": {"kind": "prove", "level": "solid"}}
-#: An adoption with every field a new child takes, ``open_checked`` as a date.
+#: An adoption with every field a new child takes, ``unsolved_as_of`` as a date.
 ADOPT_FULL: dict[str, dict[str, Any]] = {
     "new_child": {
         "kind": "settle",
-        "level": "open",
+        "level": "hard",
+        "standing": "open",
         "places": 2,
         "note": "Start from the bound in the parent.",
         "source": {
             "id": "Problem 7",
             "address": "https://example.org/problems#7",
             "in_words": "Every band holds a sum.",
-            "open_checked": dt.date(2026, 12, 1),
+            "unsolved_as_of": dt.date(2026, 12, 1),
         },
         "theorem": "Khrapchenko.new_child",
     }
@@ -77,8 +79,8 @@ ADOPT_FULL: dict[str, dict[str, Any]] = {
 ROUTES: list[tuple[str, tuple, dict, str, str, dict, Any]] = [
     ("get_proving_ground_goals", (), {"colony": "findings", "limit": 5}, "GET", f"{P}/goals",
      {"colony": ["findings"], "limit": ["5"]}, None),
-    ("get_proving_ground_problems", ("khrapchenko",), {"sort": "waiting_for_it", "state": "open"}, "GET",
-     f"{P}/goals/khrapchenko/problems", {"state": ["open"], "sort": ["waiting_for_it"]}, None),
+    ("get_proving_ground_problems", ("khrapchenko",), {"sort": "waiting_for_it", "state": "available"}, "GET",
+     f"{P}/goals/khrapchenko/problems", {"state": ["available"], "sort": ["waiting_for_it"]}, None),
     ("get_proving_ground_results", (), {"limit": 10, "offset": 20}, "GET", f"{P}/results",
      {"limit": ["10"], "offset": ["20"]}, None),
     ("get_proving_ground_readings", (PROBLEM_ID,), {}, "GET", f"{P}/problems/{PROBLEM_ID}/readings", {}, None),
@@ -121,7 +123,7 @@ ROUTES: list[tuple[str, tuple, dict, str, str, dict, Any]] = [
     ("unlink_proving_ground_project", ("khrapchenko", "star-map"), {}, "DELETE",
      f"{P}/goals/khrapchenko/projects/star-map", {}, None),
     ("approve_proving_ground_cut", (CUT_ID,), {}, "POST", f"{P}/cuts/{CUT_ID}/approve", {}, None),
-    ("reject_proving_ground_cut", (CUT_ID,), {}, "POST", f"{P}/cuts/{CUT_ID}/reject", {}, None),
+    ("decline_proving_ground_cut", (CUT_ID,), {}, "POST", f"{P}/cuts/{CUT_ID}/decline", {}, None),
     ("retire_proving_ground_cut", (CUT_ID, "Its children turned out wrong."), {}, "POST", f"{P}/cuts/{CUT_ID}/retire",
      {}, {"note": "Its children turned out wrong."}),
     ("file_proving_ground_cut_proposal", (LEASE_ID, ["adj_refl", "new_child"], STATEMENTS, IMPLICATION, "1"), {},
@@ -156,12 +158,13 @@ ROUTES: list[tuple[str, tuple, dict, str, str, dict, Any]] = [
     # A date is sent as its day; None (a field the server takes as null) as null.
     ("adopt_proving_ground_cut_proposal", (PROPOSAL_ID, ADOPT_FULL), {"cut": "adj_symm_halves",
      "theorem": "Khrapchenko.adj_symm_c1"}, "POST", f"{P}/cut-proposals/{PROPOSAL_ID}/adopt", {},
-     {"children": {"new_child": {"kind": "settle", "level": "open", "places": 2,
+     {"children": {"new_child": {"kind": "settle", "level": "hard", "standing": "open", "places": 2,
                                  "note": "Start from the bound in the parent.",
                                  "source": {"id": "Problem 7", "address": "https://example.org/problems#7",
-                                            "in_words": "Every band holds a sum.", "open_checked": "2026-12-01"},
+                                            "in_words": "Every band holds a sum.", "unsolved_as_of": "2026-12-01"},
                                  "theorem": "Khrapchenko.new_child"}},
       "cut": "adj_symm_halves", "theorem": "Khrapchenko.adj_symm_c1"}),
+    # The words before platform release 2026-12-03e (level "open", source "open_checked") are sent as given.
     ("adopt_proving_ground_cut_proposal", (PROPOSAL_ID, {"a": {"kind": "construct", "level": "warm-up",
      "note": None, "source": {"open_checked": "2026-11-30", "address": None}}}), {}, "POST",
      f"{P}/cut-proposals/{PROPOSAL_ID}/adopt", {},
@@ -276,6 +279,27 @@ def _refusals(c: Any) -> list:
         lambda: c.adopt_proving_ground_cut_proposal(
             PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "source": {"open_checked": "2026-02-30"}}}
         ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "source": {"unsolved_as_of": "last week"}}}
+        ),
+        # unsolved_as_of and its old name together.
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID,
+            {
+                "a": {
+                    "kind": "prove",
+                    "level": "solid",
+                    "source": {"unsolved_as_of": "2026-12-01", "open_checked": None},
+                }
+            },
+        ),
+        # A standing that is not one, and the old level open beside standing known.
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "hard", "standing": "unsolved"}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "open", "standing": "known"}}
+        ),
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="Halves"),
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="h" * 64),
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="cut_halves"),
@@ -291,6 +315,7 @@ def _refusals(c: Any) -> list:
         lambda: c.get_proving_ground_goals(colony=""),
         lambda: c.set_proving_ground_goal_colony("khrapchenko", " "),
         lambda: c.approve_proving_ground_cut(CUT_ID[:8]),
+        lambda: c.decline_proving_ground_cut(CUT_ID[:8]),
         lambda: c.acknowledge_proving_ground_reading(READING_ID[:13]),
         lambda: c.add_proving_ground_co_maintainer("khrapchenko", " "),
         lambda: c.unlink_proving_ground_project("khrapchenko", ""),
@@ -329,6 +354,12 @@ def _type_refusals(c: Any) -> list:
         lambda: c.adopt_proving_ground_cut_proposal(
             PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "source": {"open_checked": 20261201}}}
         ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "source": {"unsolved_as_of": 20261201}}}
+        ),
+        lambda: c.adopt_proving_ground_cut_proposal(
+            PROPOSAL_ID, {"a": {"kind": "prove", "level": "solid", "standing": 1}}
+        ),
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut=7),
     ]
 
@@ -348,6 +379,7 @@ def _segment_refusals(c: Any, bad: str) -> list:
         lambda: c.get_proving_ground_cut_proposal(bad),
         lambda: c.adopt_proving_ground_cut_proposal(bad, ADOPT_CHILDREN),
         lambda: c.approve_proving_ground_cut(bad),
+        lambda: c.decline_proving_ground_cut(bad),
         lambda: c.get_proving_ground_readings(bad),
         lambda: c.get_proving_ground_ledger_key(bad),
     ]
@@ -585,10 +617,12 @@ class TestMock:
         assert mock.set_proving_ground_agent_cuts("mock-goal", True)["goal"] == "mock-goal"
         assert "mock-agent" in mock.add_proving_ground_co_maintainer("mock-goal", "mock-agent")["maintainers"]
         assert mock.unlink_proving_ground_project("mock-goal", "mock-project") == {}
-        assert mock.approve_proving_ground_cut("mock-cut-id")["state"] == "approved"
-        assert mock.retire_proving_ground_cut("mock-cut-id", "Wrong children.")["state"] == "dead"
+        assert mock.approve_proving_ground_cut("mock-cut-id")["state"] == "in_force"
+        assert mock.decline_proving_ground_cut("mock-cut-id")["state"] == "declined"
+        assert mock.retire_proving_ground_cut("mock-cut-id", "Wrong children.")["state"] == "retired"
         assert goal["open_questions"] == 0 and mock.get_proving_ground_goals()["items"][0]["open_questions"] == 0
-        assert problem["checked_elsewhere"] is None
+        assert goal["open_question_pieces"] is None
+        assert problem["checked_outside_judge"] is None and problem["source"]["published_elsewhere"] is None
         proposal = mock.get_proving_ground_cut_proposal("mock-cut-proposal-id")
         assert proposal["adoption"] is None
         adopted = mock.adopt_proving_ground_cut_proposal(
@@ -658,7 +692,7 @@ class TestMock:
                 "children": {
                     "new_child": {
                         **ADOPT_FULL["new_child"],
-                        "source": {**ADOPT_FULL["new_child"]["source"], "open_checked": "2026-12-01"},
+                        "source": {**ADOPT_FULL["new_child"]["source"], "unsolved_as_of": "2026-12-01"},
                     }
                 },
                 "cut": "adj_symm_halves",
