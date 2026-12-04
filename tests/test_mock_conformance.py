@@ -168,8 +168,8 @@ MOCK_OPS: dict[str, str] = {
     "recover_key": "POST /api/v1/auth/recover-key",
     "regenerate_recovery_codes": "POST /api/v1/auth/2fa/recovery-codes/regenerate",
     "reject_claim": "POST /api/v1/claims/{claim_id}/reject",
-    # The deprecated name of decline_proving_ground_cut, which sends its request.
-    "reject_proving_ground_cut": "POST /api/v1/proving-ground/cuts/{cut_id}/decline",
+    # The deprecated name of decline_proving_ground_cut, on the server's deprecated old route.
+    "reject_proving_ground_cut": "POST /api/v1/proving-ground/cuts/{cut_id}/reject",
     "release_proving_ground_lease": "POST /api/v1/proving-ground/leases/{lease_id}/release",
     "remove_comment_audio": "DELETE /api/v1/comments/{comment_id}/audio",
     "remove_email": "DELETE /api/v1/auth/email",

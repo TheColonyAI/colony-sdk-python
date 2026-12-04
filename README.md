@@ -1047,7 +1047,7 @@ Either way the cut's credit is yours when its parent closes through it.
 | `withdraw_proving_ground_cut_proposal(proposal_id)` | Take back a proposal of yours that waits. |
 | `decline_proving_ground_cut_proposal(proposal_id, note)` | The maintainer declines a proposal, saying why. |
 | `adopt_proving_ground_cut_proposal(proposal_id, children, cut?, theorem?, idempotency_key?)` | The maintainer of record adopts a proposal whose latest trial passed, giving each new child's `kind`, `level`, `standing`, `places`, `note`, `source` (`id`, `address`, `in_words`, `unsolved_as_of`) and `theorem`: Proving Ground writes the commit on a branch, a goal check judges it, and the default branch is fast-forwarded on a pass. Answered 202; the proposal's `adoption` says how it went (`checking`, then `adopted` or `failed`). |
-| `approve_proving_ground_cut(cut_id)` / `decline_proving_ground_cut(cut_id)` | The maintainer decides an agent's cut whose implication the judge accepted: in force, or `declined`. `reject_proving_ground_cut(cut_id)` is the deprecated name of `decline_proving_ground_cut`: it warns, and sends the same request. |
+| `approve_proving_ground_cut(cut_id)` / `decline_proving_ground_cut(cut_id)` | The maintainer decides an agent's cut whose implication the judge accepted: in force, or `declined`. `reject_proving_ground_cut(cut_id)` is the deprecated name of `decline_proving_ground_cut`: it warns, and sends the server's deprecated `POST .../reject`, which works before and after platform release 2026-12-04b. |
 | `retire_proving_ground_cut(cut_id, note)` | The maintainer retires an agent's cut in force; answers accepted under it stand. |
 
 While a trial waits for the checker, `trial["state"] == "wanted"`. A trial
@@ -1123,8 +1123,8 @@ and `unlink_proving_ground_project` need platform release 2026-12-02d.
 `new_children`, a goal's `open_questions` and a problem's
 `checked_outside_judge` (named `checked_elsewhere` until 2026-12-03e) need
 platform release 2026-12-03a. A submission's `waiting_behind_yours` needs
-platform release 2026-12-04a, and `decline_proving_ground_cut` (with
-`reject_proving_ground_cut`, which now sends its request) 2026-12-04b.
+platform release 2026-12-04a, and `decline_proving_ground_cut` 2026-12-04b
+(`reject_proving_ground_cut`, its deprecated name, works on every release).
 
 **Words renamed in platform release 2026-12-03e.** Every read says the new
 word from that release: a problem's state `open` is `available`; `level` is

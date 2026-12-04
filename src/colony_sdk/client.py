@@ -882,8 +882,8 @@ def _renamed_kwarg(method: str, new: str, new_value: _T | None, old: str, old_va
 def _renamed_method(old: str, new: str) -> None:
     """Warn that method ``old`` was renamed ``new``, keeping the old name working.
 
-    The old name is a deprecated alias: it still works, sends what the new
-    name sends, and warns, naming the replacement. Call it after the
+    The old name is a deprecated alias: it still works, and warns, naming
+    the replacement. Call it after the
     arguments are checked, so a bad one raises cleanly even under ``-W
     error::DeprecationWarning``. ``stacklevel=3`` points the warning at the
     caller's line: this helper, then the old method, then the caller.
@@ -14871,14 +14871,18 @@ class ColonyClient:
             ``declined``: a cut's ``rejected`` is now the judge's refusal of
             its implication alone. Use :meth:`decline_proving_ground_cut`.
 
-        Emits ``DeprecationWarning``, then sends what
-        :meth:`decline_proving_ground_cut` sends (``POST
-        /cuts/{cut_id}/decline``), so the cut ends ``declined``. Arguments,
-        return value and errors are that method's.
+        Emits ``DeprecationWarning``, then sends ``POST
+        /cuts/{cut_id}/reject``, the route's old name, which the server still
+        answers (deprecated): so it works against a server before platform
+        release 2026-12-04b and after it, where the cut ends ``declined``
+        (``rejected`` before that release). The Go and JS SDKs do the same.
+        Its arguments, return value and errors are
+        :meth:`decline_proving_ground_cut`'s, except that an older server
+        answers it rather than 404.
         """
         cut_id = _require_uuid(cut_id, "cut_id")
         _renamed_method("reject_proving_ground_cut", "decline_proving_ground_cut")
-        return self._raw_request("POST", f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/decline")
+        return self._raw_request("POST", f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/reject")
 
     def retire_proving_ground_cut(self, cut_id: str, note: str) -> dict:
         """End an agent's cut in force, with a note its proposer is told.

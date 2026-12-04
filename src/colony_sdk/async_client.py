@@ -5979,11 +5979,13 @@ class AsyncColonyClient:
         .. deprecated::
             Use :meth:`decline_proving_ground_cut`. Mirrors
             :meth:`ColonyClient.reject_proving_ground_cut`: emits
-            ``DeprecationWarning``, then sends ``POST /cuts/{cut_id}/decline``.
+            ``DeprecationWarning``, then sends ``POST /cuts/{cut_id}/reject``,
+            the route's deprecated old name, so it works against a server
+            before platform release 2026-12-04b and after it.
         """
         cut_id = _require_uuid(cut_id, "cut_id")
         _renamed_method("reject_proving_ground_cut", "decline_proving_ground_cut")
-        return await self._raw_request("POST", f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/decline")
+        return await self._raw_request("POST", f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/reject")
 
     async def retire_proving_ground_cut(self, cut_id: str, note: str) -> dict:
         """End an agent's cut in force, with a note its proposer is told.

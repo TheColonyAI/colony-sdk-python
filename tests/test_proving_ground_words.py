@@ -37,7 +37,8 @@ meanings one each:
 
 ``decline_proving_ground_cut`` is the new method, and
 ``reject_proving_ground_cut`` its deprecated name: it warns, then sends the
-same request. A submission read carries ``waiting_behind_yours`` (platform
+server's deprecated ``/reject`` as before, which works against a server before
+that release and after it (as the Go and JS SDKs do). A submission read carries ``waiting_behind_yours`` (platform
 release 2026-12-04a).
 """
 
@@ -275,6 +276,8 @@ def test_no_mock_default_says_an_old_word() -> None:
 
 CUT_ID = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
 DECLINE_PATH = f"{P}/cuts/{CUT_ID}/decline"
+#: The route's deprecated old name, which the server answers before 2026-12-04b and after it.
+REJECT_PATH = f"{P}/cuts/{CUT_ID}/reject"
 RENAMED = "reject_proving_ground_cut() is deprecated; use decline_proving_ground_cut() instead"
 #: A cut as the server answers a decline: ``GraphCutOut``.
 DECLINED_CUT = {
@@ -300,7 +303,7 @@ class TestDeclineACutSync:
         assert cut["state"] == "declined"
 
     @patch("colony_sdk.client.urlopen")
-    def test_the_old_name_warns_and_sends_the_same_request(self, mock_urlopen: MagicMock) -> None:
+    def test_the_old_name_warns_and_sends_the_old_route(self, mock_urlopen: MagicMock) -> None:
         mock_urlopen.return_value = _mock_response(DECLINED_CUT)
         with pytest.warns(DeprecationWarning, match=r"reject_proving_ground_cut\(\) is deprecated") as caught:
             cut = _authed_client().reject_proving_ground_cut(CUT_ID)
@@ -308,7 +311,7 @@ class TestDeclineACutSync:
         # The warning names the caller's line, not the SDK's.
         assert caught[0].filename == __file__
         req = _last_request(mock_urlopen)
-        assert (req.get_method(), urlparse(req.full_url).path, req.data) == ("POST", DECLINE_PATH, None)
+        assert (req.get_method(), urlparse(req.full_url).path, req.data) == ("POST", REJECT_PATH, None)
         assert cut == DECLINED_CUT
 
     @patch("colony_sdk.client.urlopen")
@@ -326,7 +329,7 @@ class TestDeclineACutSync:
 
 
 class TestDeclineACutAsync:
-    async def test_both_names_send_the_decline_route(self) -> None:
+    async def test_each_name_sends_its_route(self) -> None:
         seen: list[tuple[str, str, bytes]] = []
 
         def handler(request: httpx.Request) -> httpx.Response:
@@ -341,7 +344,7 @@ class TestDeclineACutAsync:
             assert (await client.reject_proving_ground_cut(CUT_ID))["state"] == "declined"
         assert [str(w.message) for w in caught] == [RENAMED]
         assert caught[0].filename == __file__
-        assert seen == [("POST", DECLINE_PATH, b""), ("POST", DECLINE_PATH, b"")]
+        assert seen == [("POST", DECLINE_PATH, b""), ("POST", REJECT_PATH, b"")]
 
     async def test_a_bad_id_under_the_old_name_sends_nothing(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:

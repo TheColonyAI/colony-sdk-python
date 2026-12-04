@@ -418,8 +418,8 @@
 - The mock schema snapshot is regenerated from the platform's
   `openapi_snapshot.json` at f4438e8bc (server release 2026-12-04b, before it
   was live), in the previous snapshot's key order so that the diff shows only
-  what changed: the decline route replaces the reject route
-  (`reject_proving_ground_cut` is bound to the request it now sends),
+  what changed: the decline route beside the reject route (still bound to
+  `reject_proving_ground_cut`, which still sends it),
   `SubmissionOut` loses `message` and gains `waiting_behind_yours`, and
   `PostOut` gains `proving_ground_goal_id` and `proving_ground_problem_id`
   (from the same release; no mock default carries them here).
@@ -429,9 +429,9 @@
 - **`reject_proving_ground_cut(cut_id)`**, on all three clients: the name of
   `decline_proving_ground_cut` until server release 2026-12-04b. It still
   works: it emits a `DeprecationWarning` naming the new method, then sends
-  what `decline_proving_ground_cut` sends (`POST .../decline`, not the
-  server's deprecated `/reject`), so against a server older than 2026-12-04b
-  it now answers 404. The mock records the call under the old name, so a
+  the server's deprecated `POST .../reject` as before, so it works against a
+  server before 2026-12-04b and after it (where the cut ends `declined`), as
+  the Go and JS SDKs do. The mock records the call under the old name, so a
   response set for `reject_proving_ground_cut` is still given; its default
   now reads `declined`.
 

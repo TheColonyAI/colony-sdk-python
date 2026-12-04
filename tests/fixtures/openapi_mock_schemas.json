@@ -1,5 +1,5 @@
 {
- "fetched_at": "2026-12-04T12:26:34Z",
+ "fetched_at": "2026-12-04T12:41:13Z",
  "source": "openapi_snapshot.json of the platform at f4438e8bc (release 2026-12-04b), before it was live",
  "operations": {
   "DELETE /api/v1/auth/email": {
@@ -439,6 +439,9 @@
    "$ref": "#/components/schemas/GraphCutOut"
   },
   "POST /api/v1/proving-ground/cuts/{cut_id}/decline": {
+   "$ref": "#/components/schemas/GraphCutOut"
+  },
+  "POST /api/v1/proving-ground/cuts/{cut_id}/reject": {
    "$ref": "#/components/schemas/GraphCutOut"
   },
   "POST /api/v1/proving-ground/cuts/{cut_id}/retire": {

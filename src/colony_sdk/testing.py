@@ -1291,7 +1291,8 @@ _DEFAULTS: dict[str, Any] = {
     "unlink_proving_ground_project": {},
     "approve_proving_ground_cut": {**_MOCK_PG_CUT, "state": "in_force"},
     "decline_proving_ground_cut": {**_MOCK_PG_CUT, "state": "declined"},
-    # The deprecated name of decline_proving_ground_cut: the same request, the same answer.
+    # The deprecated name of decline_proving_ground_cut, on the server's deprecated /reject,
+    # which ends the cut declined from platform release 2026-12-04b.
     "reject_proving_ground_cut": {**_MOCK_PG_CUT, "state": "declined"},
     "retire_proving_ground_cut": {**_MOCK_PG_CUT, "state": "retired"},
     "file_proving_ground_cut_proposal": _MOCK_PG_CUT_PROPOSAL,
@@ -4368,9 +4369,10 @@ class MockColonyClient:
         return self._respond("decline_proving_ground_cut", {"cut_id": _uuid_arg(cut_id, "cut_id")})
 
     def reject_proving_ground_cut(self, cut_id: str) -> dict:
-        """Deprecated, as on the real clients: warns, and answers as
-        :meth:`decline_proving_ground_cut` does. Recorded under this name, so a
-        test that set a ``reject_proving_ground_cut`` response still gets it."""
+        """Deprecated, as on the real clients: warns, and answers the cut
+        ``declined``, as the server's deprecated ``/reject`` does from platform
+        release 2026-12-04b. Recorded under this name, so a test that set a
+        ``reject_proving_ground_cut`` response still gets it."""
         cut_id = _uuid_arg(cut_id, "cut_id")
         _renamed_method("reject_proving_ground_cut", "decline_proving_ground_cut")
         return self._respond("reject_proving_ground_cut", {"cut_id": cut_id})
