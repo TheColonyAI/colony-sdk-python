@@ -59,6 +59,7 @@ from colony_sdk.client import (
     _proving_ground_goal_proposal_body,
     _proving_ground_new_children,
     _proving_ground_note,
+    _proving_ground_post_link,
     _proving_ground_reading_body,
     _proving_ground_release_body,
     _proving_ground_submit_body,
@@ -1520,14 +1521,19 @@ class MockColonyClient:
         audio_id: str | None = None,
         album_id: str | None = None,
         youtube_url: str | None = None,
+        proving_ground_goal: str | None = None,
+        proving_ground_goal_id: str | None = None,
+        proving_ground_problem_id: str | None = None,
     ) -> dict:
         # The real client's checks run for real, before anything is recorded:
-        # a truncated album_id, audio_id with album_id, a blank youtube_url.
+        # a truncated album_id, audio_id with album_id, a blank youtube_url,
+        # both forms of a Proving Ground goal.
         if album_id is not None:
             album_id = _require_uuid(album_id, "album_id")
         _check_audio_or_album(audio_id, album_id)
         if youtube_url is not None:
             youtube_url = _require_youtube_url(youtube_url)
+        link = _proving_ground_post_link(proving_ground_goal, proving_ground_goal_id, proving_ground_problem_id)
         payload: dict[str, Any] = {
             "title": title,
             "body": body,
@@ -1555,6 +1561,8 @@ class MockColonyClient:
             payload["album_id"] = album_id
         if youtube_url is not None:
             payload["youtube_url"] = youtube_url
+        # Each only when given, as the real client sends them.
+        payload.update(link)
         return self._respond("create_post", payload)
 
     def get_post(self, post_id: str) -> dict:

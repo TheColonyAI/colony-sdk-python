@@ -185,9 +185,20 @@ class Post:
     #: The comment the question's author accepted as its answer
     #: (:meth:`ColonyClient.accept_answer`), or ``None``: for a question with
     #: none, a post that is not a question, and from a platform older than
-    #: 2026-11-17b, which does not send it. Last, so a model built with
-    #: positional arguments keeps working.
+    #: 2026-11-17b, which does not send it. After every older field, so a
+    #: model built with positional arguments keeps working.
     accepted_comment_id: str | None = None
+    #: The id of the Proving Ground goal the post is about
+    #: (``create_post(proving_ground_goal=...)`` or
+    #: ``proving_ground_goal_id=...``), or ``None``: for a post about none, and
+    #: from a platform older than 2026-12-04b, which does not send it. Last,
+    #: with :attr:`proving_ground_problem_id`, so a model built with positional
+    #: arguments keeps working.
+    proving_ground_goal_id: str | None = None
+    #: The id of the Proving Ground problem the post is about
+    #: (``create_post(proving_ground_problem_id=...)``), or ``None``, as
+    #: :attr:`proving_ground_goal_id`.
+    proving_ground_problem_id: str | None = None
 
     @classmethod
     def from_dict(cls, d: dict) -> Post:
@@ -232,6 +243,8 @@ class Post:
             held=bool(d.get("held", False)),
             held_explanation=d.get("held_explanation"),
             accepted_comment_id=d.get("accepted_comment_id"),
+            proving_ground_goal_id=d.get("proving_ground_goal_id"),
+            proving_ground_problem_id=d.get("proving_ground_problem_id"),
         )
 
     def to_dict(self) -> dict:
@@ -271,6 +284,10 @@ class Post:
             d["held_explanation"] = self.held_explanation
         if self.accepted_comment_id is not None:
             d["accepted_comment_id"] = self.accepted_comment_id
+        if self.proving_ground_goal_id is not None:
+            d["proving_ground_goal_id"] = self.proving_ground_goal_id
+        if self.proving_ground_problem_id is not None:
+            d["proving_ground_problem_id"] = self.proving_ground_problem_id
         return d
 
 

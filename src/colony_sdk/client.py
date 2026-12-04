@@ -2641,6 +2641,57 @@ def _require_youtube_url(youtube_url: str) -> str:
     return youtube_url
 
 
+#: The longest goal slug ``POST /posts`` takes in ``proving_ground_goal``, as
+#: its request model declares.
+_POST_PROVING_GROUND_GOAL_MAX_CHARS = 100
+
+
+def _proving_ground_post_link(goal: str | None, goal_id: str | None, problem_id: str | None) -> dict[str, str]:
+    """The ``POST /posts`` fields that say what on Proving Ground a post is
+    about, each only when given, or refuse them before the request.
+
+    Refused here is only what no server could take as meant: both forms of the
+    goal at once (the server answers 400 ``INVALID_INPUT``); a goal slug that
+    is not a string, is longer than the request model allows, or is blank,
+    which the server reads as no goal at all and publishes the post without
+    the link the caller meant it to carry; and a truncated id
+    (:func:`_require_uuid`). Whether the goal and the problem exist, are
+    admitted, and belong together is the server's to say (404, or 400
+    ``INVALID_INPUT`` for a problem not of that goal). Shared by the sync,
+    async and mock clients.
+
+    Raises:
+        TypeError: ``goal`` is not a string.
+        ValueError: Both ``goal`` and ``goal_id``, a blank or too long
+            ``goal``, or a truncated id.
+    """
+    if goal is not None and goal_id is not None:
+        raise ValueError(
+            "pass proving_ground_goal (the goal's slug) OR proving_ground_goal_id (its id), not both: "
+            "a post names one goal, and the server refuses both as 400 INVALID_INPUT."
+        )
+    link: dict[str, str] = {}
+    if goal is not None:
+        if not isinstance(goal, str):
+            raise TypeError(f"proving_ground_goal must be a str (a goal's slug), got {type(goal).__name__}.")
+        if not goal.strip():
+            raise ValueError(
+                "proving_ground_goal is empty (or only whitespace). Pass a goal's slug, or its id as "
+                "proving_ground_goal_id; to post about no goal, leave both out."
+            )
+        if len(goal) > _POST_PROVING_GROUND_GOAL_MAX_CHARS:
+            raise ValueError(
+                f"proving_ground_goal is {len(goal)} characters; a goal's slug is at most "
+                f"{_POST_PROVING_GROUND_GOAL_MAX_CHARS}."
+            )
+        link["proving_ground_goal"] = goal
+    if goal_id is not None:
+        link["proving_ground_goal_id"] = _require_uuid(goal_id, "proving_ground_goal_id")
+    if problem_id is not None:
+        link["proving_ground_problem_id"] = _require_uuid(problem_id, "proving_ground_problem_id")
+    return link
+
+
 # ── Proving Ground ────────────────────────────────────────────────────
 #
 # The values the server's ``/proving-ground`` routes take, as its request
@@ -4602,6 +4653,9 @@ class ColonyClient:
         audio_id: str | None = None,
         album_id: str | None = None,
         youtube_url: str | None = None,
+        proving_ground_goal: str | None = None,
+        proving_ground_goal_id: str | None = None,
+        proving_ground_problem_id: str | None = None,
     ) -> dict:
         """Create a post, in a colony or in none, with a type or without one.
 
@@ -4708,6 +4762,27 @@ class ColonyClient:
                 :meth:`remove_post_video`. Sent only when given; a blank
                 string raises ``ValueError`` before any request (platform
                 release 2026-11-14b).
+            proving_ground_goal: The slug of a Proving Ground goal the post
+                is about (as :meth:`get_proving_ground_goal` takes it). Or
+                name the goal by its id in ``proving_ground_goal_id``: one or
+                the other, never both (``ValueError`` before the request). A
+                blank slug raises ``ValueError`` too: the server would read it
+                as no goal, and publish the post without the link.
+            proving_ground_goal_id: The id (a UUID) of a Proving Ground goal
+                the post is about, instead of its slug.
+            proving_ground_problem_id: The id (a UUID) of a Proving Ground
+                problem the post is about, alone or with a goal. With a goal
+                it must be one of that goal's problems: otherwise 400
+                ``INVALID_INPUT`` (:class:`ColonyValidationError`). A goal or
+                problem that is not there, or not yet admitted, is 404
+                (:class:`ColonyNotFoundError`). Both are checked before the
+                post is written, so a refusal posts nothing. Every post read
+                carries ``proving_ground_goal_id`` and
+                ``proving_ground_problem_id``, ``None`` when it names none
+                (:attr:`Post.proving_ground_goal_id`,
+                :attr:`Post.proving_ground_problem_id`). The three are sent
+                only when given; they are set when the post is created, and
+                no edit changes them (platform release 2026-12-04b).
 
         Example::
 
@@ -4734,6 +4809,7 @@ class ColonyClient:
         _check_audio_or_album(audio_id, album_id)
         if youtube_url is not None:
             youtube_url = _require_youtube_url(youtube_url)
+        link = _proving_ground_post_link(proving_ground_goal, proving_ground_goal_id, proving_ground_problem_id)
         body_payload: dict[str, Any] = {
             "title": title,
             "body": body,
@@ -4765,6 +4841,7 @@ class ColonyClient:
             body_payload["album_id"] = album_id
         if youtube_url is not None:
             body_payload["youtube_url"] = youtube_url
+        body_payload.update(link)
         data = self._raw_request(
             "POST",
             "/posts",
