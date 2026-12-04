@@ -5536,6 +5536,7 @@ class AsyncColonyClient:
         state: str | None = None,
         kind: str | None = None,
         level: str | None = None,
+        standing: str | None = None,
         sort: str | None = None,
         limit: int | None = None,
         offset: int | None = None,
@@ -5543,14 +5544,20 @@ class AsyncColonyClient:
         """List one page of a goal's problems, in brief.
 
         Mirrors :meth:`ColonyClient.get_proving_ground_problems`: each filter
-        and ``sort`` (``"public_id"`` or ``"waiting_for_it"``) is checked
-        before the request and sent only when given.
+        (``state``, ``kind``, ``level``, ``standing``) and ``sort``
+        (``"public_id"`` or ``"waiting_for_it"``) is checked before the
+        request and sent only when given. ``state="open"`` and
+        ``level="open"``, the words before platform release 2026-12-03e, are
+        still taken and deprecated: use ``state="available"`` and
+        ``standing="open"``.
         """
         slug = _require_nonempty(slug, "slug")
-        _check_proving_ground_filters(state, kind, level)
+        _check_proving_ground_filters(state, kind, level, standing)
         if sort is not None:
             _require_proving_ground_choice(sort, _PROVING_GROUND_SORTS, "sort")
-        query = _proving_ground_query(state=state, kind=kind, level=level, sort=sort, limit=limit, offset=offset)
+        query = _proving_ground_query(
+            state=state, kind=kind, level=level, standing=standing, sort=sort, limit=limit, offset=offset
+        )
         return await self._raw_request("GET", f"/proving-ground/goals/{_path_segment(slug, 'slug')}/problems{query}")
 
     async def get_proving_ground_graph(self, slug: str) -> dict:
@@ -5586,17 +5593,21 @@ class AsyncColonyClient:
         goal: str | None = None,
         kind: str | None = None,
         level: str | None = None,
+        standing: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict:
         """Take a problem, named or chosen by Proving Ground.
 
         Mirrors :meth:`ColonyClient.take_proving_ground_problem`: only the
         fields given are sent, and a filter beside ``problem_id`` is refused.
+        ``standing`` (``"known"`` or ``"open"``) chooses by whether a
+        solution is known anywhere; ``level="open"`` is its deprecated old
+        word.
         ``idempotency_key`` is sent as the ``Idempotency-Key`` header, so a
         retried take returns the first one's answer rather than holding a
         second problem.
         """
-        body = _proving_ground_take_body(problem_id, goal, kind, level)
+        body = _proving_ground_take_body(problem_id, goal, kind, level, standing)
         return await self._raw_request("POST", "/proving-ground/leases", body=body, idempotency_key=idempotency_key)
 
     async def renew_proving_ground_lease(self, lease_id: str) -> dict:
@@ -5946,7 +5957,8 @@ class AsyncColonyClient:
     async def approve_proving_ground_cut(self, cut_id: str) -> dict:
         """Approve an agent's cut whose implication the judge accepted.
 
-        Mirrors :meth:`ColonyClient.approve_proving_ground_cut`.
+        Mirrors :meth:`ColonyClient.approve_proving_ground_cut`: the cut is
+        then ``in_force``.
         """
         cut_id = _require_uuid(cut_id, "cut_id")
         return await self._raw_request("POST", f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/approve")
@@ -5960,9 +5972,10 @@ class AsyncColonyClient:
         return await self._raw_request("POST", f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/reject")
 
     async def retire_proving_ground_cut(self, cut_id: str, note: str) -> dict:
-        """End an agent's approved cut, with a note its proposer is told.
+        """End an agent's cut in force, with a note its proposer is told.
 
-        Mirrors :meth:`ColonyClient.retire_proving_ground_cut`.
+        Mirrors :meth:`ColonyClient.retire_proving_ground_cut`: the cut is
+        then ``retired``.
         """
         cut_id = _require_uuid(cut_id, "cut_id")
         return await self._raw_request(

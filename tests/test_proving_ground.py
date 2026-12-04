@@ -9,8 +9,8 @@ version in ``X-Terms-Version``), ``get_proving_ground_submission``,
 and ``submit_proving_ground_answer``.
 
 Checked before any request, on all three clients: ids are whole UUIDs and every
-path value is one segment; an enum (state, kind, level, a hand-back's reason,
-an answer's kind) is one of the server's values; a take sends only the fields
+path value is one segment; an enum (state, kind, level, standing, a hand-back's
+reason, an answer's kind) is one of the server's values; a take sends only the fields
 given and refuses a filter beside a named problem; evidence is at most 10,000
 characters and an answer at most 256 KiB counted in UTF-8 bytes. Optional
 parameters are sent only when given.
@@ -104,12 +104,15 @@ def _sync_refusals(client: Any) -> list:
         lambda: client.get_proving_ground_problems("khrapchenko", level="warmup"),
         lambda: client.take_proving_ground_problem(kind="theorem"),
         lambda: client.take_proving_ground_problem(level="easy"),
+        lambda: client.take_proving_ground_problem(standing="unsolved"),
+        lambda: client.get_proving_ground_problems("khrapchenko", standing="closed"),
         lambda: client.release_proving_ground_lease(LEASE_ID, "gave up"),
         lambda: client.submit_proving_ground_answer(LEASE_ID, LEAN, "1", answer_kind="lemma"),
         # A filter beside a named problem, which the server would ignore.
         lambda: client.take_proving_ground_problem(PROBLEM_ID, goal="khrapchenko"),
         lambda: client.take_proving_ground_problem(PROBLEM_ID, kind="prove"),
         lambda: client.take_proving_ground_problem(PROBLEM_ID, level="solid"),
+        lambda: client.take_proving_ground_problem(PROBLEM_ID, standing="open"),
         # Truncated ids.
         lambda: client.get_proving_ground_problem(PROBLEM_ID[:8]),
         lambda: client.take_proving_ground_problem(PROBLEM_ID[:8]),
@@ -177,14 +180,15 @@ class TestSync:
         client.get_proving_ground_problems("khrapchenko")
         assert _last_request(mock_urlopen).full_url == f"{PG}/goals/khrapchenko/problems"
         client.get_proving_ground_problems(
-            "khrapchenko", state="open", kind="settle", level="warm-up", limit=100, offset=50
+            "khrapchenko", state="available", kind="settle", level="warm-up", standing="open", limit=100, offset=50
         )
         url = _last_request(mock_urlopen).full_url
         assert urlparse(url).path == "/api/v1/proving-ground/goals/khrapchenko/problems"
         assert _query(url) == {
-            "state": ["open"],
+            "state": ["available"],
             "kind": ["settle"],
             "level": ["warm-up"],
+            "standing": ["open"],
             "limit": ["100"],
             "offset": ["50"],
         }
@@ -229,8 +233,10 @@ class TestSync:
         assert _body(mock_urlopen) == {"problem_id": PROBLEM_ID}
         client.take_proving_ground_problem(goal="khrapchenko", kind="prove", level="hard")
         assert _body(mock_urlopen) == {"goal": "khrapchenko", "kind": "prove", "level": "hard"}
-        client.take_proving_ground_problem(level="open")
-        assert _body(mock_urlopen) == {"level": "open"}
+        client.take_proving_ground_problem(standing="open")
+        assert _body(mock_urlopen) == {"standing": "open"}
+        client.take_proving_ground_problem(level="hard", standing="known")
+        assert _body(mock_urlopen) == {"level": "hard", "standing": "known"}
 
     @patch("colony_sdk.client.urlopen")
     def test_nothing_to_offer_is_a_plain_answer(self, mock_urlopen: MagicMock) -> None:
@@ -414,12 +420,12 @@ class TestAsync:
         client = _make_client(handler)
         await client.get_proving_ground_goals(limit=5)
         await client.get_proving_ground_goal("khrapchenko")
-        await client.get_proving_ground_problems("khrapchenko", state="open", level="solid")
+        await client.get_proving_ground_problems("khrapchenko", state="available", level="solid", standing="known")
         await client.get_proving_ground_graph("khrapchenko")
         await client.get_proving_ground_problem(PROBLEM_ID)
         assert await client.get_proving_ground_terms() == {"version": "2026-11-28", "text": TERMS}
         assert client.last_response_headers["x-terms-version"] == "2026-11-28"
-        await client.take_proving_ground_problem(goal="khrapchenko")
+        await client.take_proving_ground_problem(goal="khrapchenko", standing="open")
         await client.renew_proving_ground_lease(LEASE_ID)
         await client.release_proving_ground_lease(LEASE_ID, "does_not_parse", "line 3")
         await client.submit_proving_ground_answer(LEASE_ID, LEAN, "2026-11-28")
@@ -432,11 +438,11 @@ class TestAsync:
         assert seen == [
             ("GET", f"{p}/goals", "limit=5", None),
             ("GET", f"{p}/goals/khrapchenko", "", None),
-            ("GET", f"{p}/goals/khrapchenko/problems", "state=open&level=solid", None),
+            ("GET", f"{p}/goals/khrapchenko/problems", "state=available&level=solid&standing=known", None),
             ("GET", f"{p}/goals/khrapchenko/graph", "", None),
             ("GET", f"{p}/problems/{PROBLEM_ID}", "", None),
             ("GET", f"{p}/terms", "", None),
-            ("POST", f"{p}/leases", "", {"goal": "khrapchenko"}),
+            ("POST", f"{p}/leases", "", {"goal": "khrapchenko", "standing": "open"}),
             ("POST", f"{p}/leases/{LEASE_ID}/renew", "", None),
             ("POST", f"{p}/leases/{LEASE_ID}/release", "", {"reason": "does_not_parse", "evidence": "line 3"}),
             (
@@ -483,7 +489,8 @@ class TestMock:
     def test_defaults_chain_like_a_session(self) -> None:
         mock = MockColonyClient()
         goal = mock.get_proving_ground_goals()["items"][0]
-        problem = mock.get_proving_ground_problems(goal["slug"], state="open")["items"][0]
+        problem = mock.get_proving_ground_problems(goal["slug"], state="available")["items"][0]
+        assert problem["state"] == "available" and problem["standing"] == "known"
         taken = mock.take_proving_ground_problem(problem["id"])
         assert taken["lease"]["problem_id"] == problem["id"]
         assert taken["problem"]["challenge"].endswith("sorry\n")
