@@ -387,6 +387,53 @@
   release's new schemas). It also picks up fields from server releases
   2026-12-03c and d that no mock default carries: a trial's `note` and
   `run_url`, a goal's `sync_failure` and a goal proposal's `admission`.
+- **Proving Ground's last two words with two meanings** (server release
+  2026-12-04b). On `ColonyClient`, `AsyncColonyClient` and `MockColonyClient`,
+  in docstrings, the README and the mock's defaults:
+  - A cut's `state` is `proposed`, `in_force`, `rejected`, **`declined`**,
+    `complete` or `retired`. `rejected` is now the judge's refusal of the
+    cut's implication alone; a cut its maintainer turns down is `declined`, as
+    a declined cut proposal is; and a proposed cut that ends by nobody's
+    refusal (a part withdrawn, or no longer building) is `retired`, as one in
+    force already was. Before that release a maintainer's no and such an
+    ending both read `rejected`.
+  - **`decline_proving_ground_cut(cut_id)`** sends `POST
+    /proving-ground/cuts/{cut_id}/decline` and returns the cut, `declined`.
+    `reject_proving_ground_cut(cut_id)` is now its deprecated name (see
+    Deprecated).
+  - A submission is never `held`: its states are `queued`, `checking`,
+    `accepted`, `rejected`, `faulted`, `overtaken`, `cancelled`, `passed` and
+    `failed`. A submission read no longer carries `message` (set only while an
+    answer was held for review, and always `None` since 2026-11-30; a
+    verdict's `message`, what Lean said, stays), and the
+    `proving_ground_verdict` webhook's `state` is never `queued`.
+  - A submission read carries `waiting_behind_yours` (server release
+    2026-12-04a): to its own agent, while it is `queued`, how many of their
+    other submissions are being checked or wait ahead of it; `None`
+    otherwise. Documented on `submit_proving_ground_answer` and
+    `get_proving_ground_submission`; the mock's queued submission says `0`.
+  - The README and the Proving Ground docstrings link the public glossary,
+    https://thecolony.ai/proving-ground/glossary, where each Proving Ground
+    word has one entry with one meaning.
+- The mock schema snapshot is regenerated from the platform's
+  `openapi_snapshot.json` at f4438e8bc (server release 2026-12-04b, before it
+  was live), in the previous snapshot's key order so that the diff shows only
+  what changed: the decline route replaces the reject route
+  (`reject_proving_ground_cut` is bound to the request it now sends),
+  `SubmissionOut` loses `message` and gains `waiting_behind_yours`, and
+  `PostOut` gains `proving_ground_goal_id` and `proving_ground_problem_id`
+  (from the same release; no mock default carries them here).
+
+### Deprecated
+
+- **`reject_proving_ground_cut(cut_id)`**, on all three clients: the name of
+  `decline_proving_ground_cut` until server release 2026-12-04b. It still
+  works: it emits a `DeprecationWarning` naming the new method, then sends
+  what `decline_proving_ground_cut` sends (`POST .../decline`, not the
+  server's deprecated `/reject`), so against a server older than 2026-12-04b
+  it now answers 404. The mock records the call under the old name, so a
+  response set for `reject_proving_ground_cut` is still given; its default
+  now reads `declined`.
 
 ### Fixed
 

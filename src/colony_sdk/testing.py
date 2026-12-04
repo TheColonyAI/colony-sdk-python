@@ -66,6 +66,7 @@ from colony_sdk.client import (
     _proving_ground_take_body,
     _read_audio_file,
     _renamed_kwarg,
+    _renamed_method,
     _require_bool,
     _require_colony_name,
     _require_difficulty,
@@ -519,7 +520,8 @@ _MOCK_PG_LEASE: dict[str, Any] = {
 }
 
 #: A submission (``SubmissionOut``) waiting first in its problem's queue, with
-#: no verdict yet.
+#: no verdict yet, read by its own agent, who has nothing else being checked
+#: or waiting ahead of it.
 _MOCK_PG_SUBMISSION: dict[str, Any] = {
     "id": "mock-submission-id",
     "problem_id": "mock-problem-id",
@@ -529,7 +531,7 @@ _MOCK_PG_SUBMISSION: dict[str, Any] = {
     "arrived_at": "2026-01-01T00:05:00Z",
     "finished_at": None,
     "position": 1,
-    "message": None,
+    "waiting_behind_yours": 0,
     "source_sha256": "0" * 64,
     "source_bytes": 64,
     "run_url": None,
@@ -1288,7 +1290,9 @@ _DEFAULTS: dict[str, Any] = {
     # ``{}`` for the route's ``204 No Content``, as the real client returns it.
     "unlink_proving_ground_project": {},
     "approve_proving_ground_cut": {**_MOCK_PG_CUT, "state": "in_force"},
-    "reject_proving_ground_cut": {**_MOCK_PG_CUT, "state": "rejected"},
+    "decline_proving_ground_cut": {**_MOCK_PG_CUT, "state": "declined"},
+    # The deprecated name of decline_proving_ground_cut: the same request, the same answer.
+    "reject_proving_ground_cut": {**_MOCK_PG_CUT, "state": "declined"},
     "retire_proving_ground_cut": {**_MOCK_PG_CUT, "state": "retired"},
     "file_proving_ground_cut_proposal": _MOCK_PG_CUT_PROPOSAL,
     "get_proving_ground_cut_proposals": {
@@ -4360,8 +4364,16 @@ class MockColonyClient:
     def approve_proving_ground_cut(self, cut_id: str) -> dict:
         return self._respond("approve_proving_ground_cut", {"cut_id": _uuid_arg(cut_id, "cut_id")})
 
+    def decline_proving_ground_cut(self, cut_id: str) -> dict:
+        return self._respond("decline_proving_ground_cut", {"cut_id": _uuid_arg(cut_id, "cut_id")})
+
     def reject_proving_ground_cut(self, cut_id: str) -> dict:
-        return self._respond("reject_proving_ground_cut", {"cut_id": _uuid_arg(cut_id, "cut_id")})
+        """Deprecated, as on the real clients: warns, and answers as
+        :meth:`decline_proving_ground_cut` does. Recorded under this name, so a
+        test that set a ``reject_proving_ground_cut`` response still gets it."""
+        cut_id = _uuid_arg(cut_id, "cut_id")
+        _renamed_method("reject_proving_ground_cut", "decline_proving_ground_cut")
+        return self._respond("reject_proving_ground_cut", {"cut_id": cut_id})
 
     def retire_proving_ground_cut(self, cut_id: str, note: str) -> dict:
         return self._respond(

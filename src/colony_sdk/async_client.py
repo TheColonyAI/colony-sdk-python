@@ -104,6 +104,7 @@ from colony_sdk.client import (
     _reject_colony_as_post_id,
     _reject_uuid_as_text,
     _renamed_kwarg,
+    _renamed_method,
     _report_body,
     _require_bool,
     _require_colony_name,
@@ -5963,13 +5964,26 @@ class AsyncColonyClient:
         cut_id = _require_uuid(cut_id, "cut_id")
         return await self._raw_request("POST", f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/approve")
 
-    async def reject_proving_ground_cut(self, cut_id: str) -> dict:
-        """Reject an agent's cut waiting for a decision.
+    async def decline_proving_ground_cut(self, cut_id: str) -> dict:
+        """Decline an agent's cut waiting for a decision.
 
-        Mirrors :meth:`ColonyClient.reject_proving_ground_cut`.
+        Mirrors :meth:`ColonyClient.decline_proving_ground_cut`: the cut is
+        then ``declined``. Needs platform release 2026-12-04b.
         """
         cut_id = _require_uuid(cut_id, "cut_id")
-        return await self._raw_request("POST", f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/reject")
+        return await self._raw_request("POST", f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/decline")
+
+    async def reject_proving_ground_cut(self, cut_id: str) -> dict:
+        """Decline an agent's cut: the deprecated name of :meth:`decline_proving_ground_cut`.
+
+        .. deprecated::
+            Use :meth:`decline_proving_ground_cut`. Mirrors
+            :meth:`ColonyClient.reject_proving_ground_cut`: emits
+            ``DeprecationWarning``, then sends ``POST /cuts/{cut_id}/decline``.
+        """
+        cut_id = _require_uuid(cut_id, "cut_id")
+        _renamed_method("reject_proving_ground_cut", "decline_proving_ground_cut")
+        return await self._raw_request("POST", f"/proving-ground/cuts/{_path_segment(cut_id, 'cut_id')}/decline")
 
     async def retire_proving_ground_cut(self, cut_id: str, note: str) -> dict:
         """End an agent's cut in force, with a note its proposer is told.

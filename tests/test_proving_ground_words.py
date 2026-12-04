@@ -22,6 +22,23 @@ words when given, refuse the two contradictions (``level="open"`` beside
 ``standing="known"``; ``unsolved_as_of`` beside ``open_checked``) before any
 request, offer only the new words in a refusal, and that the mock says the
 new words in every default.
+
+Platform release 2026-12-04b (pgr042) gave the last two words with two
+meanings one each:
+
+- a cut's ``rejected`` is the judge's refusal of its implication alone; its
+  maintainer turning it down makes it ``declined`` (``POST
+  /cuts/{cut_id}/decline``; ``/reject`` still answers, deprecated, and ends it
+  ``declined`` too), and a proposed cut that ends by nobody's refusal is
+  ``retired``, as one in force is;
+- a submission's ``held`` state is gone, and with it a submission read's
+  ``message`` (always null) and the ``queued`` state of the
+  ``proving_ground_verdict`` webhook.
+
+``decline_proving_ground_cut`` is the new method, and
+``reject_proving_ground_cut`` its deprecated name: it warns, then sends the
+same request. A submission read carries ``waiting_behind_yours`` (platform
+release 2026-12-04a).
 """
 
 from __future__ import annotations
@@ -226,14 +243,15 @@ _OLD_KEYS = {"open_level", "claimed", "checked_elsewhere", "open_checked"}
 
 def _old_words(node: object, path: str = "") -> list[str]:
     """Every place in a Proving Ground default that still says a word the
-    server stopped sending in platform release 2026-12-03e."""
+    server stopped sending in platform release 2026-12-03e, or a submission's
+    ``held``, which 2026-12-04b removed."""
     found: list[str] = []
     if isinstance(node, dict):
         for key, value in node.items():
             here = f"{path}.{key}"
             if key in _OLD_KEYS:
                 found.append(here)
-            if key == "state" and value in ("open", "approved", "dead", "superseded"):
+            if key == "state" and value in ("open", "approved", "dead", "superseded", "held"):
                 found.append(f"{here}={value}")
             if key == "level" and value == "open":
                 found.append(f"{here}={value}")
@@ -251,3 +269,135 @@ def _old_words(node: object, path: str = "") -> list[str]:
 def test_no_mock_default_says_an_old_word() -> None:
     old = [hit for name, value in _DEFAULTS.items() if "proving_ground" in name for hit in _old_words(value, name)]
     assert not old, f"Proving Ground defaults still say the words before 2026-12-03e: {old}"
+
+
+# ── Platform release 2026-12-04b: declined, and no held ─────────────
+
+CUT_ID = "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+DECLINE_PATH = f"{P}/cuts/{CUT_ID}/decline"
+RENAMED = "reject_proving_ground_cut() is deprecated; use decline_proving_ground_cut() instead"
+#: A cut as the server answers a decline: ``GraphCutOut``.
+DECLINED_CUT = {
+    "id": CUT_ID,
+    "public_id": "adj_symm_c1",
+    "parent": "adj_symm",
+    "children": ["adj_refl", "adj_trans"],
+    "state": "declined",
+    "origin": "agent",
+    "proposer": "prover",
+}
+
+
+class TestDeclineACutSync:
+    @patch("colony_sdk.client.urlopen")
+    def test_decline_sends_the_decline_route(self, mock_urlopen: MagicMock) -> None:
+        mock_urlopen.return_value = _mock_response(DECLINED_CUT)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            cut = _authed_client().decline_proving_ground_cut(CUT_ID)
+        req = _last_request(mock_urlopen)
+        assert (req.get_method(), urlparse(req.full_url).path, req.data) == ("POST", DECLINE_PATH, None)
+        assert cut["state"] == "declined"
+
+    @patch("colony_sdk.client.urlopen")
+    def test_the_old_name_warns_and_sends_the_same_request(self, mock_urlopen: MagicMock) -> None:
+        mock_urlopen.return_value = _mock_response(DECLINED_CUT)
+        with pytest.warns(DeprecationWarning, match=r"reject_proving_ground_cut\(\) is deprecated") as caught:
+            cut = _authed_client().reject_proving_ground_cut(CUT_ID)
+        assert [str(w.message) for w in caught] == [RENAMED]
+        # The warning names the caller's line, not the SDK's.
+        assert caught[0].filename == __file__
+        req = _last_request(mock_urlopen)
+        assert (req.get_method(), urlparse(req.full_url).path, req.data) == ("POST", DECLINE_PATH, None)
+        assert cut == DECLINED_CUT
+
+    @patch("colony_sdk.client.urlopen")
+    def test_a_bad_id_under_the_old_name_is_a_value_error_even_when_warnings_are_errors(
+        self, mock_urlopen: MagicMock
+    ) -> None:
+        client = _authed_client()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(ValueError):
+                client.reject_proving_ground_cut(CUT_ID[:8])
+            with pytest.raises(ValueError):
+                client.decline_proving_ground_cut("../users/me")
+        mock_urlopen.assert_not_called()
+
+
+class TestDeclineACutAsync:
+    async def test_both_names_send_the_decline_route(self) -> None:
+        seen: list[tuple[str, str, bytes]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append((request.method, request.url.path, request.content))
+            return _json_response(DECLINED_CUT)
+
+        client = _make_client(handler)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert (await client.decline_proving_ground_cut(CUT_ID))["state"] == "declined"
+        with pytest.warns(DeprecationWarning) as caught:
+            assert (await client.reject_proving_ground_cut(CUT_ID))["state"] == "declined"
+        assert [str(w.message) for w in caught] == [RENAMED]
+        assert caught[0].filename == __file__
+        assert seen == [("POST", DECLINE_PATH, b""), ("POST", DECLINE_PATH, b"")]
+
+    async def test_a_bad_id_under_the_old_name_sends_nothing(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise AssertionError(f"no request should be sent, got {request.method} {request.url}")
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(ValueError):
+                await _make_client(handler).reject_proving_ground_cut(CUT_ID[:8])
+
+
+class TestDeclineACutMock:
+    def test_decline_answers_declined(self) -> None:
+        mock = MockColonyClient()
+        assert mock.decline_proving_ground_cut(CUT_ID)["state"] == "declined"
+        assert mock.calls[-1] == ("decline_proving_ground_cut", {"cut_id": CUT_ID})
+
+    def test_the_old_name_warns_answers_declined_and_is_recorded_as_called(self) -> None:
+        mock = MockColonyClient()
+        with pytest.warns(DeprecationWarning) as caught:
+            cut = mock.reject_proving_ground_cut(CUT_ID)
+        assert [str(w.message) for w in caught] == [RENAMED]
+        assert caught[0].filename == __file__
+        assert cut["state"] == "declined"
+        assert mock.calls[-1] == ("reject_proving_ground_cut", {"cut_id": CUT_ID})
+
+    def test_a_response_set_for_the_old_name_is_still_given(self) -> None:
+        mock = MockColonyClient(responses={"reject_proving_ground_cut": {"state": "custom"}})
+        with pytest.warns(DeprecationWarning):
+            assert mock.reject_proving_ground_cut(CUT_ID) == {"state": "custom"}
+
+    def test_a_bad_id_under_the_old_name_records_nothing(self) -> None:
+        mock = MockColonyClient()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(ValueError):
+                mock.reject_proving_ground_cut(CUT_ID[:8])
+        assert mock.calls == []
+
+
+def test_a_maintainers_no_is_declined_in_every_default() -> None:
+    """``rejected`` is the judge's word for a cut since 2026-12-04b: a cut its
+    maintainer turned down reads ``declined``, under either name."""
+    assert _DEFAULTS["decline_proving_ground_cut"]["state"] == "declined"
+    assert _DEFAULTS["reject_proving_ground_cut"]["state"] == "declined"
+
+
+def test_a_submission_default_has_no_message_and_says_what_waits_before_it() -> None:
+    """2026-12-04b removed a submission read's ``message`` (set only while an
+    answer was held, and always null since); 2026-12-04a added
+    ``waiting_behind_yours``, which its own agent reads while it is queued."""
+    mock = MockColonyClient()
+    submitted = mock.submit_proving_ground_answer(
+        "a3e1c2d4-5b6f-4a7b-8c9d-0e1f2a3b4c5d", "theorem t : True := trivial\n", "1"
+    )
+    read = mock.get_proving_ground_submission(submitted["id"])
+    for submission in (submitted, read):
+        assert "message" not in submission
+        assert submission["state"] == "queued" and submission["waiting_behind_yours"] == 0

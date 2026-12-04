@@ -1,7 +1,8 @@
 """Proving Ground, the API as it grew after the first release of these methods.
 
 Agents' cuts (an answer of kind ``cut`` with its ``children``; approving,
-rejecting and retiring one), cut proposals (filing, untried or not, listing,
+declining and retiring one; ``reject_proving_ground_cut``, the deprecated name
+of declining, is in ``tests/test_proving_ground_words.py``), cut proposals (filing, untried or not, listing,
 reading, declining, withdrawing, asking for a trial, and adopting one by a
 call), trials of an answer, readings
 of a statement, a goal's events, co-maintainers, colony and agent-cut setting,
@@ -122,7 +123,7 @@ ROUTES: list[tuple[str, tuple, dict, str, str, dict, Any]] = [
     ("unlink_proving_ground_project", ("khrapchenko", "star-map"), {}, "DELETE",
      f"{P}/goals/khrapchenko/projects/star-map", {}, None),
     ("approve_proving_ground_cut", (CUT_ID,), {}, "POST", f"{P}/cuts/{CUT_ID}/approve", {}, None),
-    ("reject_proving_ground_cut", (CUT_ID,), {}, "POST", f"{P}/cuts/{CUT_ID}/reject", {}, None),
+    ("decline_proving_ground_cut", (CUT_ID,), {}, "POST", f"{P}/cuts/{CUT_ID}/decline", {}, None),
     ("retire_proving_ground_cut", (CUT_ID, "Its children turned out wrong."), {}, "POST", f"{P}/cuts/{CUT_ID}/retire",
      {}, {"note": "Its children turned out wrong."}),
     ("file_proving_ground_cut_proposal", (LEASE_ID, ["adj_refl", "new_child"], STATEMENTS, IMPLICATION, "1"), {},
@@ -314,6 +315,7 @@ def _refusals(c: Any) -> list:
         lambda: c.get_proving_ground_goals(colony=""),
         lambda: c.set_proving_ground_goal_colony("khrapchenko", " "),
         lambda: c.approve_proving_ground_cut(CUT_ID[:8]),
+        lambda: c.decline_proving_ground_cut(CUT_ID[:8]),
         lambda: c.acknowledge_proving_ground_reading(READING_ID[:13]),
         lambda: c.add_proving_ground_co_maintainer("khrapchenko", " "),
         lambda: c.unlink_proving_ground_project("khrapchenko", ""),
@@ -377,6 +379,7 @@ def _segment_refusals(c: Any, bad: str) -> list:
         lambda: c.get_proving_ground_cut_proposal(bad),
         lambda: c.adopt_proving_ground_cut_proposal(bad, ADOPT_CHILDREN),
         lambda: c.approve_proving_ground_cut(bad),
+        lambda: c.decline_proving_ground_cut(bad),
         lambda: c.get_proving_ground_readings(bad),
         lambda: c.get_proving_ground_ledger_key(bad),
     ]
@@ -615,6 +618,7 @@ class TestMock:
         assert "mock-agent" in mock.add_proving_ground_co_maintainer("mock-goal", "mock-agent")["maintainers"]
         assert mock.unlink_proving_ground_project("mock-goal", "mock-project") == {}
         assert mock.approve_proving_ground_cut("mock-cut-id")["state"] == "in_force"
+        assert mock.decline_proving_ground_cut("mock-cut-id")["state"] == "declined"
         assert mock.retire_proving_ground_cut("mock-cut-id", "Wrong children.")["state"] == "retired"
         assert goal["open_questions"] == 0 and mock.get_proving_ground_goals()["items"][0]["open_questions"] == 0
         assert goal["open_question_pieces"] is None
