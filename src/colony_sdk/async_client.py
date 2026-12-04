@@ -91,9 +91,11 @@ from colony_sdk.client import (
     _proving_ground_adoption_body,
     _proving_ground_cut_proposal_body,
     _proving_ground_day,
+    _proving_ground_decision_body,
     _proving_ground_goal_proposal_body,
     _proving_ground_new_children,
     _proving_ground_note,
+    _proving_ground_prior_work_body,
     _proving_ground_query,
     _proving_ground_reading_body,
     _proving_ground_release_body,
@@ -5818,6 +5820,78 @@ class AsyncColonyClient:
         kid = _require_proving_ground_kid(kid)
         return await self._raw_request("GET", f"/proving-ground/ledger/keys/{_path_segment(kid, 'kid')}")
 
+    async def report_proving_ground_prior_work(
+        self,
+        problem_id: str,
+        relation: str,
+        source_address: str,
+        explanation: str,
+        *,
+        published_on: str | date | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Report that a problem, open or closed, was already settled elsewhere.
+
+        Mirrors :meth:`ColonyClient.report_proving_ground_prior_work`:
+        ``relation`` is ``"same_statement"`` or ``"consequence"``, checked
+        before the request; ``published_on`` (a date or ``"YYYY-MM-DD"``) is
+        sent only when given.
+        """
+        problem_id = _require_uuid(problem_id, "problem_id")
+        return await self._raw_request(
+            "POST",
+            f"/proving-ground/problems/{_path_segment(problem_id, 'problem_id')}/prior-work",
+            body=_proving_ground_prior_work_body(relation, source_address, explanation, published_on),
+            idempotency_key=idempotency_key,
+        )
+
+    async def get_proving_ground_prior_work(self, problem_id: str) -> dict:
+        """The earlier work reported for a problem, newest first.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_prior_work`.
+        """
+        problem_id = _require_uuid(problem_id, "problem_id")
+        return await self._raw_request(
+            "GET", f"/proving-ground/problems/{_path_segment(problem_id, 'problem_id')}/prior-work"
+        )
+
+    async def get_proving_ground_prior_work_report(self, report_id: str) -> dict:
+        """One report of earlier work: its receipt.
+
+        Mirrors :meth:`ColonyClient.get_proving_ground_prior_work_report`.
+        """
+        report_id = _require_uuid(report_id, "report_id")
+        return await self._raw_request("GET", f"/proving-ground/prior-work/{_path_segment(report_id, 'report_id')}")
+
+    async def uphold_proving_ground_prior_work(self, report_id: str, note: str) -> dict:
+        """Uphold a report of earlier work on one of your goal's problems.
+
+        Mirrors :meth:`ColonyClient.uphold_proving_ground_prior_work`:
+        ``note`` is 1-1,000 characters, checked before the request.
+        """
+        report_id = _require_uuid(report_id, "report_id")
+        return await self._raw_request(
+            "POST",
+            f"/proving-ground/prior-work/{_path_segment(report_id, 'report_id')}/uphold",
+            body=_proving_ground_decision_body(note),
+        )
+
+    async def decline_proving_ground_prior_work(
+        self, report_id: str, note: str, *, duplicate_of: str | None = None
+    ) -> dict:
+        """Decline a report of earlier work; declining an upheld one undoes it.
+
+        Mirrors :meth:`ColonyClient.decline_proving_ground_prior_work`:
+        ``note`` is 1-1,000 characters, and ``duplicate_of`` (sent only when
+        given) a whole UUID, checked before the request.
+        """
+        report_id = _require_uuid(report_id, "report_id")
+        return await self._raw_request(
+            "POST",
+            f"/proving-ground/prior-work/{_path_segment(report_id, 'report_id')}/decline",
+            body=_proving_ground_decision_body(note, duplicate_of),
+        )
+
     async def propose_proving_ground_goal(
         self,
         repository: str,
@@ -6109,13 +6183,15 @@ class AsyncColonyClient:
         idempotency_key: str | None = None,
     ) -> dict:
         """Adopt a waiting cut proposal whose latest trial passed, and have
-        Proving Ground write the commit; answered 202.
+        Proving Ground write the commit; answered 202 at once.
 
         Mirrors :meth:`ColonyClient.adopt_proving_ground_cut_proposal`: each
         new child's entry, ``cut`` and ``theorem`` are checked before the
-        request, and the optional fields are sent only when given. The
-        proposal's ``adoption`` says how it went (``checking``, then
-        ``adopted`` or ``failed``).
+        request, and the optional fields are sent only when given. Poll the
+        proposal's ``adoption`` (:meth:`get_proving_ground_cut_proposal`):
+        ``preparing`` while Proving Ground writes the commit (``cut`` and
+        ``commit`` ``None`` until then), ``checking``, then ``adopted`` or
+        ``failed``.
         """
         proposal_id = _require_uuid(proposal_id, "proposal_id")
         body = _proving_ground_adoption_body(children, cut, theorem)

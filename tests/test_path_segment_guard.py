@@ -110,6 +110,7 @@ OVERRIDES: dict[str, dict[str, Any]] = {
     "change_proving_ground_goal": {"action": "pause"},
     "change_proving_ground_problem": {"action": "pause"},
     "file_proving_ground_reading": {"commit": "0" * 40, "outcome": "faithful"},
+    "report_proving_ground_prior_work": {"relation": "same_statement"},
     "get_proving_ground_ledger_export": {"day": "2026-12-01"},
     "adopt_proving_ground_cut_proposal": {"children": {"new_child": {"kind": "prove", "level": "solid"}}},
 }
@@ -342,14 +343,14 @@ class TestTheTableIsComplete:
         """A floor, so a broken probe (every call raising before the wire)
         fails loudly instead of parametrising over nothing. Measured
         2026-12-04, with Proving Ground's cuts (declining one too), cut
-        proposals and their adoption, readings, co-maintainers and ledger
-        files: 291 methods, 343 (method, parameter) pairs per client. Raise it
-        when you add a path-building method."""
+        proposals and their adoption, readings, reports of earlier work,
+        co-maintainers and ledger files: 296 methods, 348 (method, parameter)
+        pairs per client. Raise it when you add a path-building method."""
         for kind, table in DISCOVERED.items():
             methods = {m.split("#")[0] for m in table}
             pairs = sum(len(p) for _, p in table.values())
-            assert len(methods) >= 291, (kind, len(methods))
-            assert pairs >= 343, (kind, pairs)
+            assert len(methods) >= 296, (kind, len(methods))
+            assert pairs >= 348, (kind, pairs)
 
     @pytest.mark.parametrize("kind,source", [("sync", "client.py"), ("async", "async_client.py")])
     def test_every_path_building_method_was_probed(self, kind: str, source: str) -> None:
