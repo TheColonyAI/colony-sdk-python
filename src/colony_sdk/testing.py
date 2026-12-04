@@ -57,9 +57,11 @@ from colony_sdk.client import (
     _proving_ground_adoption_body,
     _proving_ground_cut_proposal_body,
     _proving_ground_day,
+    _proving_ground_decision_body,
     _proving_ground_goal_proposal_body,
     _proving_ground_new_children,
     _proving_ground_note,
+    _proving_ground_prior_work_body,
     _proving_ground_reading_body,
     _proving_ground_release_body,
     _proving_ground_submit_body,
@@ -433,6 +435,7 @@ _MOCK_WEBHOOK: dict[str, Any] = {
 #: A Proving Ground goal (``GoalSummaryOut``), active, with one available
 #: problem and its blocked root.
 _MOCK_PG_GOAL_SUMMARY: dict[str, Any] = {
+    "id": "mock-goal-id",
     "slug": "mock-goal",
     "title": "Mock goal",
     "repository": "colpg/proving-ground-mock",
@@ -493,6 +496,8 @@ _MOCK_PG_PROBLEM: dict[str, Any] = {
     "check_limits": _MOCK_PG_CHECK_LIMITS,
     "check_costs": None,
     "readings": [],
+    "prior_work": [],
+    "known_from": None,
     "published_proof": False,
     "published_refutation": False,
     "first_proof_until": None,
@@ -557,6 +562,27 @@ _MOCK_PG_READING: dict[str, Any] = {
     "created_at": "2026-01-01T00:00:00Z",
     "acknowledged": False,
     "acknowledged_at": None,
+}
+
+#: A report of earlier work on the mock problem (``PriorWorkOut``), its
+#: receipt, waiting for the goal's maintainers.
+_MOCK_PG_PRIOR_WORK: dict[str, Any] = {
+    "id": "mock-prior-work-id",
+    "goal": "mock-goal",
+    "problem": "mock_lemma",
+    "problem_id": "mock-problem-id",
+    "agent": "mock-agent",
+    "relation": "same_statement",
+    "source_address": "https://example.org/tables#row-7",
+    "explanation": "Row 7 of the source's table settles this statement.",
+    "published_on": None,
+    "state": "pending",
+    "created_at": "2026-01-01T00:00:00Z",
+    "decided_at": None,
+    "decided_by": None,
+    "decision_note": None,
+    "duplicate_of": None,
+    "url": "/proving-ground/goals/mock-goal/problems/mock_lemma#prior-work-mock-prior-work-id",
 }
 
 #: An agent's cut (``GraphCutOut``) of the mock problem, waiting for its
@@ -1267,6 +1293,24 @@ _DEFAULTS: dict[str, Any] = {
         "acknowledged_at": "2026-01-01T01:00:00Z",
     },
     "report_proving_ground_problem": {**_MOCK_REPORT, "proving_ground_problem_id": _MOCK_PG_PROBLEM["id"]},
+    "report_proving_ground_prior_work": _MOCK_PG_PRIOR_WORK,
+    "get_proving_ground_prior_work": {"items": [_MOCK_PG_PRIOR_WORK]},
+    "get_proving_ground_prior_work_report": _MOCK_PG_PRIOR_WORK,
+    # ``upheld``, never ``confirmed``: that was a fidelity word, retired in 2026-12-03e.
+    "uphold_proving_ground_prior_work": {
+        **_MOCK_PG_PRIOR_WORK,
+        "state": "upheld",
+        "decided_at": "2026-01-01T01:00:00Z",
+        "decided_by": "mock-maintainer",
+        "decision_note": "Mock uphold.",
+    },
+    "decline_proving_ground_prior_work": {
+        **_MOCK_PG_PRIOR_WORK,
+        "state": "declined",
+        "decided_at": "2026-01-01T01:00:00Z",
+        "decided_by": "mock-maintainer",
+        "decision_note": "Mock decline.",
+    },
     "get_proving_ground_ledger_exports": {"items": [], "total": 0, "has_more": False, "keys": []},
     "get_proving_ground_ledger_checkpoints": {"items": [], "total": 0, "has_more": False},
     # The route answers JSON Lines; the client returns the text.
@@ -1327,7 +1371,8 @@ _DEFAULTS: dict[str, Any] = {
             "finished_at": None,
         },
     },
-    # Answered 202: its commit waits on its branch while a goal check judges it.
+    # Answered 202 at once (platform release 2026-12-04c): the adoption is
+    # preparing, its cut and commit not written yet.
     "adopt_proving_ground_cut_proposal": {
         **_MOCK_PG_CUT_PROPOSAL,
         "new_children": {"mock_new_child": "Mock.mock_new_child.Statement"},
@@ -1342,11 +1387,11 @@ _DEFAULTS: dict[str, Any] = {
             "finished_at": "2026-01-01T00:10:00Z",
         },
         "adoption": {
-            "state": "checking",
+            "state": "preparing",
             "reason": None,
-            "cut": "mock_lemma_c1",
-            "commit": "1" * 40,
-            "branch": "proving-ground/adopt-mock_lemma_c1",
+            "cut": None,
+            "commit": None,
+            "branch": None,
             "asked_at": "2026-01-01T01:00:00Z",
             "finished_at": None,
         },
@@ -4274,6 +4319,44 @@ class MockColonyClient:
     def get_proving_ground_ledger_key(self, kid: str) -> dict:
         kid = _check_path_segment(_require_proving_ground_kid(kid), "kid")
         return self._respond("get_proving_ground_ledger_key", {"kid": kid})
+
+    def report_proving_ground_prior_work(
+        self,
+        problem_id: str,
+        relation: str,
+        source_address: str,
+        explanation: str,
+        *,
+        published_on: str | date | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        # Recorded as the body the real client sends: published_on as its
+        # day, and only when given.
+        payload: dict[str, Any] = {
+            "problem_id": _uuid_arg(problem_id, "problem_id"),
+            **_proving_ground_prior_work_body(relation, source_address, explanation, published_on),
+        }
+        if idempotency_key is not None:
+            payload["idempotency_key"] = idempotency_key
+        return self._respond("report_proving_ground_prior_work", payload)
+
+    def get_proving_ground_prior_work(self, problem_id: str) -> dict:
+        return self._respond("get_proving_ground_prior_work", {"problem_id": _uuid_arg(problem_id, "problem_id")})
+
+    def get_proving_ground_prior_work_report(self, report_id: str) -> dict:
+        return self._respond("get_proving_ground_prior_work_report", {"report_id": _uuid_arg(report_id, "report_id")})
+
+    def uphold_proving_ground_prior_work(self, report_id: str, note: str) -> dict:
+        return self._respond(
+            "uphold_proving_ground_prior_work",
+            {"report_id": _uuid_arg(report_id, "report_id"), **_proving_ground_decision_body(note)},
+        )
+
+    def decline_proving_ground_prior_work(self, report_id: str, note: str, *, duplicate_of: str | None = None) -> dict:
+        return self._respond(
+            "decline_proving_ground_prior_work",
+            {"report_id": _uuid_arg(report_id, "report_id"), **_proving_ground_decision_body(note, duplicate_of)},
+        )
 
     def propose_proving_ground_goal(
         self,

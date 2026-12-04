@@ -509,9 +509,9 @@ class TestSync:
 
     @patch("colony_sdk.client.urlopen")
     def test_an_adoption_is_answered_202_with_the_proposal(self, mock_urlopen: MagicMock) -> None:
-        adoption = {"state": "checking", "reason": None, "cut": "adj_symm_c1", "commit": "1" * 40,
-                    "branch": "proving-ground/adopt-adj_symm_c1", "asked_at": "2026-12-03T12:00:00Z",
-                    "finished_at": None}  # fmt: skip
+        # At once, from platform release 2026-12-04c: preparing, no cut or commit yet.
+        adoption = {"state": "preparing", "reason": None, "cut": None, "commit": None, "branch": None,
+                    "asked_at": "2026-12-04T12:00:00Z", "finished_at": None}  # fmt: skip
         mock_urlopen.return_value = _mock_response(
             {"id": PROPOSAL_ID, "state": "filed", "adoption": adoption}, status=202
         )
@@ -629,8 +629,14 @@ class TestMock:
             proposal["id"], {"mock_new_child": {"kind": "prove", "level": "warm-up"}}
         )
         assert adopted["trial"]["state"] == "passed"
-        assert adopted["adoption"]["state"] == "checking"
-        assert adopted["adoption"]["branch"] == f"proving-ground/adopt-{adopted['adoption']['cut']}"
+        # Answered at once (platform release 2026-12-04c): preparing, its cut,
+        # commit and branch not written yet.
+        assert adopted["adoption"]["state"] == "preparing"
+        assert (adopted["adoption"]["cut"], adopted["adoption"]["commit"], adopted["adoption"]["branch"]) == (
+            None,
+            None,
+            None,
+        )
 
     def test_a_proposers_session(self) -> None:
         mock = MockColonyClient()
