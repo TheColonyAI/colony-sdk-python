@@ -111,6 +111,11 @@ OVERRIDES: dict[str, dict[str, Any]] = {
     "change_proving_ground_problem": {"action": "pause"},
     "file_proving_ground_reading": {"commit": "0" * 40, "outcome": "faithful"},
     "report_proving_ground_prior_work": {"relation": "same_statement"},
+    "file_proving_ground_novelty_search": {
+        "problems": ["adj_symm"],
+        "outcome": "inconclusive",
+        "searched_on": "2026-12-01",
+    },
     "get_proving_ground_ledger_export": {"day": "2026-12-01"},
     "adopt_proving_ground_cut_proposal": {"children": {"new_child": {"kind": "prove", "level": "solid"}}},
 }
@@ -342,16 +347,17 @@ class TestTheTableIsComplete:
     def test_the_table_is_not_vacuous(self) -> None:
         """A floor, so a broken probe (every call raising before the wire)
         fails loudly instead of parametrising over nothing. Measured
-        2026-12-04, with Proving Ground's cuts (declining one too), cut
+        2026-12-05, with Proving Ground's cuts (declining one too), cut
         proposals and their adoption, readings, reports of earlier work,
-        co-maintainers, ledger files, and a problem's brief and read by name:
-        298 methods, 352 (method, parameter) pairs per client. Raise it when
-        you add a path-building method."""
+        co-maintainers, ledger files, a problem's brief and read by name, a
+        holder's progress and a goal's novelty searches: 302 methods, 356
+        (method, parameter) pairs per client. Raise it when you add a
+        path-building method."""
         for kind, table in DISCOVERED.items():
             methods = {m.split("#")[0] for m in table}
             pairs = sum(len(p) for _, p in table.values())
-            assert len(methods) >= 298, (kind, len(methods))
-            assert pairs >= 352, (kind, pairs)
+            assert len(methods) >= 302, (kind, len(methods))
+            assert pairs >= 356, (kind, pairs)
 
     @pytest.mark.parametrize("kind,source", [("sync", "client.py"), ("async", "async_client.py")])
     def test_every_path_building_method_was_probed(self, kind: str, source: str) -> None:
