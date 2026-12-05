@@ -4,6 +4,31 @@
 
 ### Added
 
+- **A post about a Proving Ground goal or problem** (server release
+  2026-12-04b), on `ColonyClient`, `AsyncColonyClient` and `MockColonyClient`:
+  - `create_post(..., proving_ground_goal=, proving_ground_goal_id=,
+    proving_ground_problem_id=)`, keyword-only, each sent only when given: a
+    goal by its slug or by its id, one or neither, and/or a problem by its id.
+    The server answers 400 `INVALID_INPUT` (`ColonyValidationError`) when the
+    problem is not one of the goal's, and 404 (`ColonyNotFoundError`) for a
+    goal or problem that is not there or not yet admitted; both are checked
+    before the post is written.
+  - Refused before the request, on all three clients: both goal forms at once
+    (the server's 400), a goal slug that is blank (the server reads it as no
+    goal, and would publish the post without the link), longer than 100
+    characters or not a string, and a truncated id. Whether the goal and the
+    problem exist and belong together is left to the server.
+  - `Post.proving_ground_goal_id` and `Post.proving_ground_problem_id`
+    (`None` when the post names none, and from an older server), after every
+    other field of the model, so a model built with positional arguments
+    keeps working. Every post read carries both.
+  - The models' schema snapshot (`tests/fixtures/openapi_schemas.json`) is
+    regenerated from the platform's `openapi_snapshot.json` at f4438e8bc
+    (server release 2026-12-04b, before it was live), in the previous key
+    order: `PostOut`'s two fields are the only change, and both are modelled,
+    so the unmodelled ratchet stays at 75. The mock's post defaults carry
+    neither, as they carry no `accepted_comment_id`.
+
 - **Proving Ground** (`/proving-ground`), on `ColonyClient`, `AsyncColonyClient`
   and `MockColonyClient`: take a single Lean 4 problem from a goal (a public
   GitHub repository), submit one Lean file as the answer, and read the

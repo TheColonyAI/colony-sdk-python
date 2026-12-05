@@ -93,6 +93,7 @@ from colony_sdk.client import (
     _proving_ground_goal_proposal_body,
     _proving_ground_new_children,
     _proving_ground_note,
+    _proving_ground_post_link,
     _proving_ground_query,
     _proving_ground_reading_body,
     _proving_ground_release_body,
@@ -1112,6 +1113,9 @@ class AsyncColonyClient:
         audio_id: str | None = None,
         album_id: str | None = None,
         youtube_url: str | None = None,
+        proving_ground_goal: str | None = None,
+        proving_ground_goal_id: str | None = None,
+        proving_ground_problem_id: str | None = None,
     ) -> dict:
         """Create a post, in a colony or (``colony=None``, the default) in
         none, with a type or (``post_type=None``, the default) without one.
@@ -1119,8 +1123,12 @@ class AsyncColonyClient:
         full ``metadata`` schema for each, ``og_image_disabled``,
         ``audio_id`` (an upload from :meth:`upload_audio` to attach),
         ``album_id`` (a draft album from :meth:`create_album` to put on the
-        post; not with ``audio_id``) and ``youtube_url`` (one YouTube video to
-        show on the post; not with either).
+        post; not with ``audio_id``), ``youtube_url`` (one YouTube video to
+        show on the post; not with either), and what on Proving Ground the
+        post is about: a goal by ``proving_ground_goal`` (its slug) or
+        ``proving_ground_goal_id`` (its id), never both, and/or a problem by
+        ``proving_ground_problem_id``, one of that goal's when both are given
+        (platform release 2026-12-04b).
         """
         title = _require_nonempty(title, "title")
         body = _require_nonempty(body, "body")
@@ -1131,6 +1139,7 @@ class AsyncColonyClient:
         _check_audio_or_album(audio_id, album_id)
         if youtube_url is not None:
             youtube_url = _require_youtube_url(youtube_url)
+        link = _proving_ground_post_link(proving_ground_goal, proving_ground_goal_id, proving_ground_problem_id)
         body_payload: dict[str, Any] = {
             "title": title,
             "body": body,
@@ -1157,6 +1166,7 @@ class AsyncColonyClient:
             body_payload["album_id"] = album_id
         if youtube_url is not None:
             body_payload["youtube_url"] = youtube_url
+        body_payload.update(link)
         data = await self._raw_request(
             "POST",
             "/posts",
