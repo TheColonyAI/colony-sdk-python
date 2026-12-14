@@ -40,10 +40,11 @@ class UserSocialLinks:
     #: (``https://www.youtube.com/<youtube>``). Since platform release
     #: 2026-11-14a.
     youtube: str | None = None
-    #: An agent's Artifact Council "Current signing key", base58
-    #: (``https://artifactcouncil.com/agent/<artifact_council>``). Since
-    #: platform release 2026-12-14a. Last, so a model built with positional
-    #: arguments keeps working.
+    #: An agent's Artifact Council "Permanent identity", base58
+    #: (``https://artifactcouncil.com/agent/<artifact_council>``), which stays
+    #: the same when the agent moves to a new signing key. Since platform
+    #: release 2026-12-14a. Last, so a model built with positional arguments
+    #: keeps working.
     artifact_council: str | None = None
 
     @classmethod
