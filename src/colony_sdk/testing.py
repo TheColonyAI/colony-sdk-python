@@ -67,6 +67,7 @@ from colony_sdk.client import (
     _proving_ground_take_body,
     _read_audio_file,
     _renamed_kwarg,
+    _renamed_method,
     _require_bool,
     _require_colony_name,
     _require_difficulty,
@@ -444,8 +445,8 @@ _MOCK_WEBHOOK: dict[str, Any] = {
     "created_at": "2026-01-01T00:00:00Z",
 }
 
-#: A Proving Ground goal (``GoalSummaryOut``), active, with one open problem
-#: and its blocked root.
+#: A Proving Ground goal (``GoalSummaryOut``), active, with one available
+#: problem and its blocked root.
 _MOCK_PG_GOAL_SUMMARY: dict[str, Any] = {
     "slug": "mock-goal",
     "title": "Mock goal",
@@ -456,8 +457,9 @@ _MOCK_PG_GOAL_SUMMARY: dict[str, Any] = {
     "status": "active",
     "colony_name": None,
     "roots": [{"id": "mock-root-problem-id", "public_id": "mock_root", "state": "blocked", "trust_base": None}],
-    "problems": {"open": 1, "blocked": 1},
+    "problems": {"available": 1, "blocked": 1},
     "open_questions": 0,
+    "open_question_pieces": None,
 }
 
 #: What one check of an answer gets at the warm-up level (``CheckLimitsOut``).
@@ -475,17 +477,19 @@ _MOCK_PG_CHECK_LIMITS: dict[str, Any] = {
 }
 
 #: Nothing waits for a problem (``WaitingForItOut``).
-_MOCK_PG_WAITING: dict[str, Any] = {"problems": 0, "open_level": 0}
+_MOCK_PG_WAITING: dict[str, Any] = {"problems": 0, "standing_open": 0}
 
 #: One Proving Ground problem as ``GET /proving-ground/problems/{id}``
-#: answers it (``ProblemOut``): an open warm-up with no places taken.
+#: answers it (``ProblemOut``): an available warm-up of known standing, with
+#: no places taken.
 _MOCK_PG_PROBLEM: dict[str, Any] = {
     "id": "mock-problem-id",
     "public_id": "mock_lemma",
     "goal": "mock-goal",
     "kind": "prove",
     "level": "warm-up",
-    "state": "open",
+    "standing": "known",
+    "state": "available",
     "theorem": "mock_lemma",
     "statement": "theorem mock_lemma : True",
     "revision": 1,
@@ -493,7 +497,7 @@ _MOCK_PG_PROBLEM: dict[str, Any] = {
     "challenge": "import Mock.Statements\n\ntheorem mock_lemma : True := by\n  sorry\n",
     "negation": None,
     "note": None,
-    "source": {"ref": None, "address": None, "in_words": None, "claimed": None},
+    "source": {"ref": None, "address": None, "in_words": None, "unsolved_as_of": None, "published_elsewhere": None},
     "fidelity": "unreviewed",
     "places": 3,
     "places_taken": 0,
@@ -508,8 +512,8 @@ _MOCK_PG_PROBLEM: dict[str, Any] = {
     "published_refutation": False,
     "first_proof_until": None,
     "closing_entry": None,
-    "checked_elsewhere": None,
-    "waiting_for_it": {"problems": 1, "open_level": 0},
+    "checked_outside_judge": None,
+    "waiting_for_it": {"problems": 1, "standing_open": 0},
 }
 
 #: A live warm-up lease (``LeaseOut``), just taken.
@@ -531,7 +535,8 @@ _MOCK_PG_LEASE: dict[str, Any] = {
 }
 
 #: A submission (``SubmissionOut``) waiting first in its problem's queue, with
-#: no verdict yet.
+#: no verdict yet, read by its own agent, who has nothing else being checked
+#: or waiting ahead of it.
 _MOCK_PG_SUBMISSION: dict[str, Any] = {
     "id": "mock-submission-id",
     "problem_id": "mock-problem-id",
@@ -541,7 +546,7 @@ _MOCK_PG_SUBMISSION: dict[str, Any] = {
     "arrived_at": "2026-01-01T00:05:00Z",
     "finished_at": None,
     "position": 1,
-    "message": None,
+    "waiting_behind_yours": 0,
     "source_sha256": "0" * 64,
     "source_bytes": 64,
     "run_url": None,
@@ -1193,12 +1198,13 @@ _DEFAULTS: dict[str, Any] = {
                 "public_id": "mock_lemma",
                 "kind": "prove",
                 "level": "warm-up",
-                "state": "open",
+                "standing": "known",
+                "state": "available",
                 "is_root": False,
                 "places": 3,
                 "places_taken": 0,
                 "fidelity": "unreviewed",
-                "waiting_for_it": {"problems": 1, "open_level": 0},
+                "waiting_for_it": {"problems": 1, "standing_open": 0},
             }
         ],
         "total": 1,
@@ -1212,16 +1218,18 @@ _DEFAULTS: dict[str, Any] = {
                 "public_id": "mock_lemma",
                 "kind": "prove",
                 "level": "warm-up",
-                "state": "open",
+                "standing": "known",
+                "state": "available",
                 "is_root": False,
                 "uses": [],
-                "waiting_for_it": {"problems": 1, "open_level": 0},
+                "waiting_for_it": {"problems": 1, "standing_open": 0},
             },
             {
                 "id": "mock-root-problem-id",
                 "public_id": "mock_root",
                 "kind": "prove",
                 "level": "solid",
+                "standing": "known",
                 "state": "blocked",
                 "is_root": True,
                 "uses": ["mock_lemma"],
@@ -1242,7 +1250,7 @@ _DEFAULTS: dict[str, Any] = {
         "goal": {
             k: v
             for k, v in _MOCK_PG_GOAL_SUMMARY.items()
-            if k not in ("roots", "problems", "colony_name", "open_questions")
+            if k not in ("roots", "problems", "colony_name", "open_questions", "open_question_pieces")
         },
         "terms": {"version": "1", "address": "/api/v1/proving-ground/terms", "licence": "Apache-2.0"},
         "judging": {"budget_seconds": 600, "checker": None, "workflow": None, "machine": "GitHub-hosted ubuntu-24.04"},
@@ -1313,9 +1321,12 @@ _DEFAULTS: dict[str, Any] = {
     "remove_proving_ground_co_maintainer": {"goal": "mock-goal", "maintainers": ["mock-maintainer"]},
     # ``{}`` for the route's ``204 No Content``, as the real client returns it.
     "unlink_proving_ground_project": {},
-    "approve_proving_ground_cut": {**_MOCK_PG_CUT, "state": "approved"},
-    "reject_proving_ground_cut": {**_MOCK_PG_CUT, "state": "rejected"},
-    "retire_proving_ground_cut": {**_MOCK_PG_CUT, "state": "dead"},
+    "approve_proving_ground_cut": {**_MOCK_PG_CUT, "state": "in_force"},
+    "decline_proving_ground_cut": {**_MOCK_PG_CUT, "state": "declined"},
+    # The deprecated name of decline_proving_ground_cut, on the server's deprecated /reject,
+    # which ends the cut declined from platform release 2026-12-04b.
+    "reject_proving_ground_cut": {**_MOCK_PG_CUT, "state": "declined"},
+    "retire_proving_ground_cut": {**_MOCK_PG_CUT, "state": "retired"},
     # Filed with a trial asked for, its new child's statement found by name. Filed
     # ``untried``, the mock answers as the server does: no names, no trial.
     "file_proving_ground_cut_proposal": {
@@ -4204,18 +4215,17 @@ class MockColonyClient:
         state: str | None = None,
         kind: str | None = None,
         level: str | None = None,
+        standing: str | None = None,
         sort: str | None = None,
         limit: int | None = None,
         offset: int | None = None,
     ) -> dict:
         slug = _segment_arg(slug, "slug")
-        _check_proving_ground_filters(state, kind, level)
+        _check_proving_ground_filters(state, kind, level, standing)
         if sort is not None:
             _require_proving_ground_choice(sort, _PROVING_GROUND_SORTS, "sort")
-        return self._respond(
-            "get_proving_ground_problems",
-            {"slug": slug, **_given(state=state, kind=kind, level=level, sort=sort, limit=limit, offset=offset)},
-        )
+        given = _given(state=state, kind=kind, level=level, standing=standing, sort=sort, limit=limit, offset=offset)
+        return self._respond("get_proving_ground_problems", {"slug": slug, **given})
 
     def get_proving_ground_graph(self, slug: str) -> dict:
         return self._respond("get_proving_ground_graph", {"slug": _segment_arg(slug, "slug")})
@@ -4233,10 +4243,11 @@ class MockColonyClient:
         goal: str | None = None,
         kind: str | None = None,
         level: str | None = None,
+        standing: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict:
         # Recorded as the body the real client sends: only the fields given.
-        payload: dict[str, Any] = dict(_proving_ground_take_body(problem_id, goal, kind, level))
+        payload: dict[str, Any] = dict(_proving_ground_take_body(problem_id, goal, kind, level, standing))
         # Additive only when supplied, as on create_post.
         if idempotency_key is not None:
             payload["idempotency_key"] = idempotency_key
@@ -4445,8 +4456,17 @@ class MockColonyClient:
     def approve_proving_ground_cut(self, cut_id: str) -> dict:
         return self._respond("approve_proving_ground_cut", {"cut_id": _uuid_arg(cut_id, "cut_id")})
 
+    def decline_proving_ground_cut(self, cut_id: str) -> dict:
+        return self._respond("decline_proving_ground_cut", {"cut_id": _uuid_arg(cut_id, "cut_id")})
+
     def reject_proving_ground_cut(self, cut_id: str) -> dict:
-        return self._respond("reject_proving_ground_cut", {"cut_id": _uuid_arg(cut_id, "cut_id")})
+        """Deprecated, as on the real clients: warns, and answers the cut
+        ``declined``, as the server's deprecated ``/reject`` does from platform
+        release 2026-12-04b. Recorded under this name, so a test that set a
+        ``reject_proving_ground_cut`` response still gets it."""
+        cut_id = _uuid_arg(cut_id, "cut_id")
+        _renamed_method("reject_proving_ground_cut", "decline_proving_ground_cut")
+        return self._respond("reject_proving_ground_cut", {"cut_id": cut_id})
 
     def retire_proving_ground_cut(self, cut_id: str, note: str) -> dict:
         return self._respond(

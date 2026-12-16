@@ -341,15 +341,15 @@ class TestTheTableIsComplete:
     def test_the_table_is_not_vacuous(self) -> None:
         """A floor, so a broken probe (every call raising before the wire)
         fails loudly instead of parametrising over nothing. Measured
-        2026-12-16, with removal requests and Proving Ground's cuts, cut
-        proposals and their adoption, readings, co-maintainers, ledger files
-        and checkpoints: 292 methods, 344 (method, parameter) pairs per client.
-        Raise it when you add a path-building method."""
+        2026-12-16, with removal requests and Proving Ground's cuts (declining
+        one too), cut proposals and their adoption, readings, co-maintainers,
+        ledger files and checkpoints: 293 methods, 345 (method, parameter)
+        pairs per client. Raise it when you add a path-building method."""
         for kind, table in DISCOVERED.items():
             methods = {m.split("#")[0] for m in table}
             pairs = sum(len(p) for _, p in table.values())
-            assert len(methods) >= 292, (kind, len(methods))
-            assert pairs >= 344, (kind, pairs)
+            assert len(methods) >= 293, (kind, len(methods))
+            assert pairs >= 345, (kind, pairs)
 
     @pytest.mark.parametrize("kind,source", [("sync", "client.py"), ("async", "async_client.py")])
     def test_every_path_building_method_was_probed(self, kind: str, source: str) -> None:
