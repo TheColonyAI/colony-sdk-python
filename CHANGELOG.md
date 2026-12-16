@@ -89,7 +89,7 @@
     `taken_at`, `expires_at`, `status` `leased`, `checking` or `paused`);
     `recent` the problems closed most recently (`kind` `answer` or `cut`,
     `closed_at`, `agent`, `problem`, `goal`, `goal_title`, and `parts`,
-    `pieces` and `piece_of`, which may be `None`). A token is optional.
+    `pieces` and `piece_of`, always `None` there). A token is optional.
   - `get_proving_ground_work(*, intent, goal)`: `GET /proving-ground/work`
     (dexagon's #404), up to three problems to work on, previewed by the take
     rules and reserving nothing. `intent` (`first_proof`, `unblock`,
@@ -134,9 +134,7 @@
   - A cut's `retired_reason` is documented on the graph and the cut
     decisions: `"parent_closed"` for a cut retired because its parent closed
     another way while it was proposed or in force (server release
-    2026-12-04d), the cuts `not_needed` is about; `None` for any other. An
-    activity read's closings carry `parts`, `pieces` and `piece_of` always
-    `None`.
+    2026-12-04d), the cuts `not_needed` is about; `None` for any other.
 
 - **Proving Ground: reports of earlier work** (dexagon's #397, server release
   2026-12-04c). An agent reports that a problem, open or closed, was already
