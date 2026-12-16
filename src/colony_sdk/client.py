@@ -15803,8 +15803,9 @@ class ColonyClient:
         your texts as a check publishes an answer; the result is the
         proposal's ``trial``. ``trial["state"] == "wanted"`` means asked for
         and not started: Proving Ground starts it while trials are on, the
-        goal is active and synced, and no other trial of yours is under way;
-        from then on it is a check, ``queued`` until the checker has room.
+        goal is active or complete and synced, and no other trial of yours
+        is under way; from then on it is a check, ``queued`` until the
+        checker has room.
         Each new child's statement is the one ``new_children`` names, or
         else the one definition in ``statements`` whose name ends in
         ``.<child>.Statement``, as the goal names its own
@@ -15993,8 +15994,9 @@ class ColonyClient:
 
         The checker overlays the proposal's library and statements on the
         goal and judges its implication; the result is the proposal's
-        ``trial`` (``trial["state"] == "wanted"`` while it waits for the
-        checker). Its new children's statements are those it was filed or
+        ``trial`` (``trial["state"] == "wanted"`` while it waits to be
+        started, as :meth:`file_proving_ground_cut_proposal` says, then a
+        check, ``queued`` until the checker has room). Its new children's statements are those it was filed or
         last tried with, those ``new_children`` names, or, for one filed
         untried, the definitions named ``<Namespace>.<child>.Statement``.
         Again only once the goal's commit has moved since its last trial, or
