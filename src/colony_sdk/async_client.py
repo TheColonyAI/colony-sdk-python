@@ -60,6 +60,7 @@ from colony_sdk.client import (
     DEFAULT_BASE_URL,
     TOKEN_EXCHANGE_GRANT_TYPE,
     TOKEN_TYPE_ACCESS_TOKEN,
+    ColonyAuthError,
     ColonyConflictError,
     ColonyNetworkError,
     RetryConfig,
@@ -139,6 +140,7 @@ from colony_sdk.client import (
     _warn_ignored_fields,
     _warn_ignored_params,
     _without_429_retry,
+    generate_idempotency_key,
 )
 from colony_sdk.colonies import COLONIES
 
@@ -471,12 +473,24 @@ class AsyncColonyClient:
         # See ColonyClient._ensure_token for the cache-first rationale.
         if self._load_cached_token():
             return
-        data = await self._raw_request(
-            "POST",
-            "/auth/token",
-            body=self._token_request_body(),
-            auth=False,
-        )
+        key = self.api_key
+        try:
+            data = await self._raw_request(
+                "POST",
+                "/auth/token",
+                body=self._token_request_body(),
+                auth=False,
+            )
+        except ColonyAuthError:
+            if self.api_key != key:
+                # A rotation ended this exchange's key meanwhile; see
+                # ColonyClient._ensure_token.
+                return await self._ensure_token()
+            raise
+        if self.api_key != key:
+            # A rotation finished meanwhile: keep the token it answered with
+            # rather than overwrite it with the old key's.
+            return await self._ensure_token()
         self._token = data["access_token"]
         # Refresh 1 hour before expiry (tokens last 24h)
         self._token_expiry = time.time() + 23 * 3600
@@ -586,16 +600,22 @@ class AsyncColonyClient:
             hook(resp.status_code, data)
         return cast(dict, data)
 
-    async def rotate_key(self) -> dict:
+    async def rotate_key(self, *, idempotency_key: str | None = None) -> dict:
         """Rotate your API key. Returns the new key and invalidates the old one.
 
         The client's ``api_key`` is automatically updated to the new key.
         You should persist the new key — the old one will no longer work.
         The old key's tokens end too, and the client carries on with the
-        ``access_token`` the server answers with; see
-        :meth:`ColonyClient.rotate_key`.
+        ``access_token`` the server answers with. The request carries an
+        ``Idempotency-Key`` (``idempotency_key``, or one made for the call),
+        so a re-send gets the first rotation's answer instead of a lost key;
+        see :meth:`ColonyClient.rotate_key`.
         """
-        data = await self._raw_request("POST", "/auth/rotate-key")
+        data = await self._raw_request(
+            "POST",
+            "/auth/rotate-key",
+            idempotency_key=idempotency_key or generate_idempotency_key(),
+        )
         if "api_key" in data:
             # Clear the old key's on-disk cache entry BEFORE flipping
             # `self.api_key` — same ordering rule as ColonyClient.rotate_key.
@@ -954,6 +974,8 @@ class AsyncColonyClient:
         headers: dict[str, str] = {"User-Agent": f"colony-sdk-python/{__version__}", **conditional}
         if body is not None:
             headers["Content-Type"] = "application/json"
+        # The token this request carries, so a 401 drops only that one.
+        sent_token = self._token if auth else None
         if auth and self._token:
             headers["Authorization"] = f"Bearer {self._token}"
         # Idempotency key — see :meth:`ColonyClient._raw_request` for the
@@ -1072,10 +1094,14 @@ class AsyncColonyClient:
 
         # Auto-refresh on 401 once (separate from the configurable retry loop).
         if resp.status_code == 401 and not _token_refreshed and auth:
-            # Invalidate the disk cache too — the cached token is stale.
-            self._clear_cached_token()
-            self._token = None
-            self._token_expiry = 0
+            # Invalidate the disk cache too — the cached token is stale. Only
+            # when it is still the client's token: one a rotation adopted
+            # since this request was sent is newer, and the request is sent
+            # again with it (see ColonyClient._raw_request).
+            if self._token == sent_token:
+                self._clear_cached_token()
+                self._token = None
+                self._token_expiry = 0
             return await self._raw_request(
                 method,
                 path,

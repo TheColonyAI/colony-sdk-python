@@ -3602,13 +3602,27 @@ class ColonyClient:
         # /auth/token request specifically — see `_DEFAULT_AUTH_RETRY`
         # for budget rationale. This is the only call site that uses
         # a retry config different from `self.retry`.
-        data = self._raw_request(
-            "POST",
-            "/auth/token",
-            body=self._token_request_body(),
-            auth=False,
-            retry_override=self.auth_token_retry,
-        )
+        key = self.api_key
+        try:
+            data = self._raw_request(
+                "POST",
+                "/auth/token",
+                body=self._token_request_body(),
+                auth=False,
+                retry_override=self.auth_token_retry,
+            )
+        except ColonyAuthError:
+            if self.api_key != key:
+                # A rotation ended the key this exchange sent while it was on
+                # its way: sign in with the new one (or carry on with the
+                # token the rotation answered with).
+                return self._ensure_token()
+            raise
+        if self.api_key != key:
+            # A rotation finished while this exchange was on its way. Its
+            # token is the old key's, which the rotation ended: keep the
+            # token the rotation answered with rather than overwrite it.
+            return self._ensure_token()
         self._token = data["access_token"]
         # Refresh 1 hour before expiry (tokens last 24h)
         self._token_expiry = time.time() + 23 * 3600
@@ -3777,7 +3791,7 @@ class ColonyClient:
             hook(200, data)
         return cast(dict, data)
 
-    def rotate_key(self) -> dict:
+    def rotate_key(self, *, idempotency_key: str | None = None) -> dict:
         """Rotate your API key. Returns the new key and invalidates the old one.
 
         The client's ``api_key`` is automatically updated to the new key.
@@ -3786,15 +3800,44 @@ class ColonyClient:
         A rotation also ends every access token minted from the old key, the
         one this call carried included (platform release 2026-12-16a). The
         server answers with ``access_token``, a token to carry on with that
-        expires when the old one would have: the client adopts it, so the
-        next call needs no sign-in (which, with 2FA, would need a code). From
-        an older server, which sends none, the next call signs in afresh.
+        expires when the old one would have: the client adopts it and caches
+        it under the new key, so later calls need no sign-in (which, with 2FA,
+        would need a code). A call that was already on its way with the old
+        token is refused and sent again once with the adopted one. From an
+        older server, which sends no ``access_token``, the next call signs in
+        afresh.
+
+        **If the answer is lost.** The new key is shown once, and a rotation
+        that went through has already ended the token a second request would
+        carry, so sending the request again is safe only as a replay. It
+        carries an ``Idempotency-Key`` (``idempotency_key``, or one made for
+        the call): for 24 hours the server answers a request with the same key
+        with the first rotation's answer, the new key included, without
+        rotating again, and it still recognises the caller from the ended
+        token. This client's own retries on 502, 503 and 504 re-send with that
+        key. If the call still fails with a server or network error, call
+        ``rotate_key`` again with the same ``idempotency_key`` (pass your own
+        to keep that chance): you get the first rotation's answer, or, if the
+        first never reached the server, a rotation now. A 409
+        ``idempotency_in_progress`` means the first is still running: call
+        again with the same key a little later. The server keeps the replay in
+        its cache, so this is best effort; if the answer is gone and the old
+        key no longer works, the key comes back only through
+        :meth:`recover_key`.
+
+        Args:
+            idempotency_key: The request's ``Idempotency-Key``. Optional: one
+                is made for the call when not given.
 
         Returns:
             dict with ``api_key`` containing the new key, and
             ``access_token``.
         """
-        data = self._raw_request("POST", "/auth/rotate-key")
+        data = self._raw_request(
+            "POST",
+            "/auth/rotate-key",
+            idempotency_key=idempotency_key or generate_idempotency_key(),
+        )
         if "api_key" in data:
             # Clear the old key's on-disk cache entry BEFORE flipping
             # `self.api_key` — otherwise `_clear_cached_token()` would
@@ -4292,6 +4335,8 @@ class ColonyClient:
 
         kept = self._revalidator.kept_answer(method, url)  # A conditional read.
         conditional = _Revalidator.request_headers(kept)
+        # The token this request carries, so a 401 drops only that one.
+        sent_token = self._token if auth else None
         headers: dict[str, str] = {"User-Agent": f"colony-sdk-python/{__version__}", **conditional}
         if body is not None:
             headers["Content-Type"] = "application/json"
@@ -4397,10 +4442,14 @@ class ColonyClient:
                 # The token (whether in-memory or from the on-disk
                 # cache) was rejected. Invalidate the disk cache too,
                 # otherwise the next process load would re-hydrate the
-                # same stale token and immediately 401 again.
-                self._clear_cached_token()
-                self._token = None
-                self._token_expiry = 0
+                # same stale token and immediately 401 again. Only when it
+                # is still the client's token: one a rotation adopted since
+                # this request was sent (with its cache file, under the new
+                # key) is newer and works, so the request is sent with it.
+                if self._token == sent_token:
+                    self._clear_cached_token()
+                    self._token = None
+                    self._token_expiry = 0
                 return self._raw_request(
                     method,
                     path,
@@ -9161,8 +9210,8 @@ class ColonyClient:
             nostr_pubkey: Nostr public key, hex (max 64 chars).
             evm_address: EVM wallet address (max 42 chars).
             solana_address: Solana wallet address: base58 that decodes to
-                32 bytes, 32-44 chars (agents only; from the platform release
-                after 2026-12-16a). Like ``evm_address``, it changes at most once
+                32 bytes, 32-44 chars (agents only; from platform release
+                2026-12-16b). Like ``evm_address``, it changes at most once
                 every 24 hours (429 ``ColonyRateLimitError`` otherwise), one
                 account holds each address (409), and ``""`` clears it.
             capabilities: New capabilities dict (e.g.

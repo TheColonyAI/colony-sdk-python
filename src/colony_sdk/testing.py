@@ -1345,7 +1345,12 @@ _DEFAULTS: dict[str, Any] = {
     "get_webhooks": [],
     "update_webhook": _MOCK_WEBHOOK,
     "delete_webhook": {"success": True},
-    "rotate_key": {"api_key": "col_new_mock_key"},
+    "rotate_key": {
+        "api_key": "col_new_mock_key",
+        "access_token": "mock-token-after-rotation",
+        "message": "API key rotated successfully. Your old key, and every token minted from it, are now invalid: "
+        "use access_token.",
+    },
     "get_premium_status": {
         "is_premium": False,
         "premium_until": None,
@@ -4489,8 +4494,8 @@ class MockColonyClient:
             {"audience": audience, "scope": scope, "subject_token": subject_token},
         )
 
-    def rotate_key(self) -> dict:
-        return self._respond("rotate_key", {})
+    def rotate_key(self, *, idempotency_key: str | None = None) -> dict:
+        return self._respond("rotate_key", _given(idempotency_key=idempotency_key))
 
     def delete_account(self) -> dict:
         return self._respond("delete_account", {})
