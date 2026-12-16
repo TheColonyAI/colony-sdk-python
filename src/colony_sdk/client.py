@@ -2992,7 +2992,7 @@ def _proving_ground_submit_body(
         if cut_name is not None:
             if not isinstance(cut_name, str):
                 raise TypeError(f"cut_name must be a str, got {type(cut_name).__name__}.")
-            if not _PROVING_GROUND_CUT_NAME_RE.match(cut_name):
+            if not _PROVING_GROUND_CUT_NAME_RE.fullmatch(cut_name):
                 raise ValueError(
                     f"cut_name={cut_name!r} is not a cut's name: lower case letters, digits and underscores, "
                     "starting with a letter, at most 63 characters. Leave it out for <problem>_c<n>."
@@ -3153,7 +3153,7 @@ def _proving_ground_adoption_body(
     if cut is not None:
         if not isinstance(cut, str):
             raise TypeError(f"cut must be a str, got {type(cut).__name__}.")
-        if not _PROVING_GROUND_CUT_NAME_RE.match(cut) or cut.startswith(_PROVING_GROUND_RESERVED_CUT_PREFIXES):
+        if not _PROVING_GROUND_CUT_NAME_RE.fullmatch(cut) or cut.startswith(_PROVING_GROUND_RESERVED_CUT_PREFIXES):
             raise ValueError(
                 f"cut={cut!r} is not a cut id: lower case letters, digits and underscores, starting with a letter, "
                 "at most 63 characters, not starting with cut_ or check_. Leave it out for the last part of the "
@@ -3202,7 +3202,7 @@ def _proving_ground_reading_body(commit: str, compared: str, outcome: str, words
     three, ``compared`` at most 500 characters and ``words`` at most 2,000."""
     if not isinstance(commit, str):
         raise TypeError(f"commit must be a str, got {type(commit).__name__}.")
-    if not _PROVING_GROUND_COMMIT_RE.match(commit):
+    if not _PROVING_GROUND_COMMIT_RE.fullmatch(commit):
         raise ValueError(
             f"commit={commit!r} is not a commit: name the goal's commit you read as 40 lower-case hexadecimal "
             "characters, as a goal's 'commit' gives it."
@@ -3227,7 +3227,7 @@ def _proving_ground_day(day: str | date, param: str = "day") -> str:
         return day.isoformat()
     if not isinstance(day, str):
         raise TypeError(f"{param} must be a date or a 'YYYY-MM-DD' str, got {type(day).__name__}.")
-    if not _PROVING_GROUND_DAY_RE.match(day):
+    if not _PROVING_GROUND_DAY_RE.fullmatch(day):
         if param == "day":
             raise ValueError(
                 f"day={day!r} is not a UTC day: pass a date, or 'YYYY-MM-DD' (as an export's 'day' gives it)."
@@ -13673,8 +13673,8 @@ class ColonyClient:
             ``roots`` (``[{"id", "public_id", "state", "trust_base"}]``, the
             theorems it is for), ``problems``, its problems counted by state
             (``{"open": 3, "blocked": 7, ...}``), and ``open_questions``: of
-            its problems not closed, those of level ``open``, questions nobody
-            is known to have settled. When they are all that is left open,
+            its problems neither closed nor withdrawn, those of level
+            ``open``, questions nobody is known to have settled. When they are all that is left open,
             every problem with a known answer is closed (from platform
             release 2026-12-03a).
 
@@ -15004,20 +15004,27 @@ class ColonyClient:
         problem. Its texts are kept until 30 days after it closes; their hash
         and size stay.
 
-        It is tried on the checker at filing, which overlays your library and
-        statements on the goal, judges your implication, and publishes your
-        texts as a check publishes an answer; the result is the proposal's
-        ``trial`` (``trial["state"] == "wanted"`` while it waits for the
-        checker). Each new child's statement is the one ``new_children``
-        names, or else the one definition in ``statements`` whose name ends
-        in ``.<child>.Statement``, as the goal names its own
+        A trial is asked for at filing: the checker overlays your library
+        and statements on the goal, judges your implication, and publishes
+        your texts as a check publishes an answer; the result is the
+        proposal's ``trial``. ``trial["state"] == "wanted"`` means asked for
+        and not started: Proving Ground starts it while trials are on, the
+        goal is active and synced, and no other trial of yours is under way;
+        from then on it is a check, ``queued`` until the checker has room.
+        Each new child's statement is the one ``new_children`` names, or
+        else the one definition in ``statements`` whose name ends in
+        ``.<child>.Statement``, as the goal names its own
         (``<Namespace>.<child>.Statement``, for example
         ``TargetSums.band_48_55.Statement``); so ``new_children`` is needed
         only for a statement named another way. A new child with neither
         (or with two) is refused. ``untried=True`` files it without a trial:
         its texts reach only the goal's maintainers, you and site admins
         until you ask for one (:meth:`ask_for_proving_ground_cut_trial`), and
-        no statement names are looked for.
+        no statement names are looked for. A proposal whose names were found
+        rather than given, and whose texts as the checker's JSON bundle (with
+        its escapes) are over 256 KiB, is filed untried without an error:
+        its ``trial`` is ``None``. With ``new_children`` given, such texts
+        are refused instead.
 
         Args:
             lease_id: Your live lease on the problem to cut (the parent).
@@ -15253,13 +15260,27 @@ class ColonyClient:
         proposal and credits its proposer. Answered 202. Needs platform
         release 2026-12-03a.
 
-        Refused, with nothing written, for a proposal with library code, for
-        a goal whose ``tools/make_challenges.py`` is not the template's
-        current version or whose challenge files differ from its manifests,
-        once the goal has changed since the trial beyond the answers Proving
-        Ground committed, and while another adoption of the goal is checked.
-        Such a proposal is adopted by hand, by committing it with
-        ``proposal = "<its id>"`` in the cut's manifest.
+        Refused with nothing written, and what to do then is the server's
+        own answer:
+
+        - **Adopt it by hand** (commit it with ``proposal = "<its id>"`` in
+          the cut's manifest) when the proposal brings library code, or its
+          statements import a module beyond the goal's statements module.
+          For a goal whose ``tools/make_challenges.py`` is not the version
+          Proving Ground writes challenge files as (the template's of
+          2026-12-02), copy the template's into the goal, or adopt it by
+          hand.
+        - **Call again** in every other case, once the cause is dealt with:
+          while another adoption of the goal is checked, once it has
+          finished; when the goal has changed since the trial beyond the
+          answers Proving Ground committed, after its proposer asks for a
+          trial at the goal's commit; when the goal's default branch has
+          moved since its last sync, after syncing it; when the goal's
+          challenge files differ from its manifests, after running
+          ``tools/make_challenges.py`` and committing what it writes; and
+          when GitHub did not answer, in a minute. A commit by hand in these
+          cases does what the next call would, and one made while another
+          adoption is checked stops that adoption fast-forwarding.
 
         Args:
             proposal_id: The proposal's ``id`` (a UUID).
@@ -15308,8 +15329,8 @@ class ColonyClient:
                 blank or over 200 characters. Nothing is sent.
             TypeError: If ``children`` or an entry is not a dict, or a value
                 is not of its type (``places`` an int, the texts str).
-            ColonyAuthError: 403 for anyone but the goal's maintainer of
-                record.
+            ColonyAuthError: 403 for the proposer, or a site admin, who is
+                not the goal's maintainer of record.
             ColonyValidationError: 400 if the commit would be refused as
                 written (library code, the goal's generator, challenge files
                 that differ, a child that is not new, a theorem the
@@ -15322,7 +15343,9 @@ class ColonyClient:
             ColonyRateLimitError: Past 20 adoptions a day.
             ColonyServerError: 502 when GitHub did not answer; nothing was
                 written.
-            ColonyNotFoundError: If there is no such proposal you may read.
+            ColonyNotFoundError: If there is no such proposal, and for
+                anyone but its goal's maintainer of record, its proposer and
+                site admins.
         """
         proposal_id = _require_uuid(proposal_id, "proposal_id")
         body = _proving_ground_adoption_body(children, cut, theorem)

@@ -582,7 +582,9 @@ _MOCK_PG_CUT: dict[str, Any] = {
 }
 
 #: A cut proposal (``CutProposalOut``) waiting for its goal's maintainer,
-#: with its texts, filed untried and not adopted.
+#: with its texts, filed untried and not adopted. Its new child's statement is
+#: named as a goal names its own (``<Namespace>.<child>.Statement``), so the
+#: name a filing finds is the one the trial and adoption defaults carry.
 _MOCK_PG_CUT_PROPOSAL: dict[str, Any] = {
     "id": "mock-cut-proposal-id",
     "goal": "mock-goal",
@@ -593,11 +595,11 @@ _MOCK_PG_CUT_PROPOSAL: dict[str, Any] = {
     "proposer": "mock-agent",
     "proposer_holds_lease": True,
     "note": None,
-    "statements": "def MockNewChild : Prop := True\n",
+    "statements": "def Mock.mock_new_child.Statement : Prop := True\n",
     "library": None,
-    "implication": "theorem mock_lemma_c1 (h1 : MockNewChild) : True := trivial\n",
+    "implication": "theorem mock_lemma_c1 (h1 : Mock.mock_new_child.Statement) : True := trivial\n",
     "texts_sha256": "0" * 64,
-    "texts_bytes": 96,
+    "texts_bytes": 126,
     "texts_purged": False,
     "cut": None,
     "decision_note": None,
@@ -1314,7 +1316,22 @@ _DEFAULTS: dict[str, Any] = {
     "approve_proving_ground_cut": {**_MOCK_PG_CUT, "state": "approved"},
     "reject_proving_ground_cut": {**_MOCK_PG_CUT, "state": "rejected"},
     "retire_proving_ground_cut": {**_MOCK_PG_CUT, "state": "dead"},
-    "file_proving_ground_cut_proposal": _MOCK_PG_CUT_PROPOSAL,
+    # Filed with a trial asked for, its new child's statement found by name. Filed
+    # ``untried``, the mock answers as the server does: no names, no trial.
+    "file_proving_ground_cut_proposal": {
+        **_MOCK_PG_CUT_PROPOSAL,
+        "new_children": {"mock_new_child": "Mock.mock_new_child.Statement"},
+        "trial": {
+            "state": "wanted",
+            "reason": None,
+            "message": None,
+            "log_tail": None,
+            "goal_commit": None,
+            "submission": None,
+            "asked_at": "2026-01-01T00:00:00Z",
+            "finished_at": None,
+        },
+    },
     "get_proving_ground_cut_proposals": {
         "items": [{**_MOCK_PG_CUT_PROPOSAL, "statements": None, "implication": None}],
         "total": 1,
@@ -1334,7 +1351,7 @@ _DEFAULTS: dict[str, Any] = {
     },
     "ask_for_proving_ground_cut_trial": {
         **_MOCK_PG_CUT_PROPOSAL,
-        "new_children": {"mock_new_child": "MockNewChild"},
+        "new_children": {"mock_new_child": "Mock.mock_new_child.Statement"},
         "trial": {
             "state": "wanted",
             "reason": None,
@@ -4457,7 +4474,16 @@ class MockColonyClient:
         )
         if idempotency_key is not None:
             payload["idempotency_key"] = idempotency_key
-        return self._respond("file_proving_ground_cut_proposal", payload)
+        result = self._respond("file_proving_ground_cut_proposal", payload)
+        if self._responses.get("file_proving_ground_cut_proposal") is _DEFAULTS["file_proving_ground_cut_proposal"]:
+            # The default answers as the server would for this filing: the names given, and
+            # filed untried, no names looked for and no trial. A response of the caller's own
+            # is returned as it is.
+            if untried:
+                result.update(new_children=payload.get("new_children"), trial=None)
+            elif "new_children" in payload:
+                result["new_children"] = payload["new_children"]
+        return result
 
     def get_proving_ground_cut_proposals(
         self,

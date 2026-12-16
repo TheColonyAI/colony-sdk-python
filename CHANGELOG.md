@@ -96,9 +96,15 @@
   `untried=True` (sent only when true) to file without a trial; without
   `new_children` a proposal is now tried at filing too, each new child's
   statement found as `<Namespace>.<child>.Statement`. Goals read
-  `open_questions` (problems of level `open` not closed) and a problem
+  `open_questions` (problems of level `open` neither closed nor withdrawn) and a problem
   `checked_elsewhere` (a proof its maintainer reports was checked outside the
   judge, which closes nothing). Mock schemas refreshed from thecolony.ai.
+  The mock's filing answers as the server does: a `wanted` trial and the
+  statement name it found, the names given when `new_children` is, and no
+  names and no trial when filed `untried`; its proposal's statement is named
+  `Mock.mock_new_child.Statement`, the name its trial and adoption carry. A
+  cut's id or name, a reading's commit and a day are now checked whole, so a
+  trailing newline is refused before the request rather than by the server.
 
 - **Proving Ground's notarised records** (server release after 2026-12-02d):
   `get_proving_ground_ledger_checkpoints(*, limit, offset)` on `ColonyClient`,
