@@ -5,10 +5,9 @@ old key, the one it was called with included, and answers with the new key
 (shown once) and ``access_token``. Two things followed for the clients:
 
 * A rotation sent again after its answer was lost carried a token that no longer
-  worked, so the new key was gone. The request now carries an ``Idempotency-Key``,
-  and the server replays the first answer to the same key (its middleware knows
-  the caller from the token's signature, not its revocation), so a retry gets the
-  new key back.
+  worked, so the new key was gone. It is now sent once and never retried (the
+  server keeps no response carrying a credential, so an ``Idempotency-Key``
+  could not bring the answer back), and sends no ``Idempotency-Key``.
 * A 401 cleared whatever token the client held. A request sent with the old token
   while a rotation was under way threw away the token the rotation had just
   adopted. Now only the refused token is dropped, and a token exchange that was on
@@ -26,7 +25,7 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 
-from colony_sdk import AsyncColonyClient, ColonyClient, RetryConfig
+from colony_sdk import AsyncColonyClient, ColonyAPIError, ColonyClient, ColonyNetworkError, RetryConfig
 from colony_sdk.client import _token_cache_path
 from colony_sdk.testing import MockColonyClient
 
@@ -65,68 +64,66 @@ def _rotated_meanwhile(client: ColonyClient | AsyncColonyClient) -> None:
     client._save_cached_token()
 
 
-class TestTheRotationCarriesAnIdempotencyKey:
+class TestTheRotationIsSentOnce:
+    """A rotation's answer carries the new key once, and a re-send carries a
+    token the first rotation ended, so it is tried once and never retried."""
+
+    @pytest.mark.parametrize("status", [502, 503, 504])
     @patch("colony_sdk.client.urlopen")
-    def test_one_is_made_for_the_call(self, mock_urlopen: MagicMock) -> None:
+    def test_a_gateway_failure_raises_after_one_try(self, mock_urlopen: MagicMock, status: int) -> None:
+        mock_urlopen.side_effect = [_http_error(status), _ok(_ROTATED)]
+        client = _sync_client()
+        with pytest.raises(ColonyAPIError) as caught:
+            client.rotate_key()
+        assert caught.value.status == status
+        assert mock_urlopen.call_count == 1
+        assert (client.api_key, client._token) == ("col_test", "old-jwt"), "still the old key, to try once"
+
+    @patch("colony_sdk.client.urlopen")
+    def test_a_dropped_connection_raises_after_one_try(self, mock_urlopen: MagicMock) -> None:
+        from urllib.error import URLError
+
+        mock_urlopen.side_effect = [URLError("connection reset"), _ok(_ROTATED)]
+        with pytest.raises(ColonyNetworkError):
+            _sync_client().rotate_key()
+        assert mock_urlopen.call_count == 1
+
+    @patch("colony_sdk.client.urlopen")
+    def test_it_sends_no_idempotency_key(self, mock_urlopen: MagicMock) -> None:
+        """The server keeps no response carrying a credential, so a key could
+        not bring the answer back: none is sent."""
         mock_urlopen.return_value = _ok(_ROTATED)
         _sync_client().rotate_key()
-        key = mock_urlopen.call_args[0][0].get_header("Idempotency-key")
-        assert isinstance(key, str) and len(key) == 32
+        assert mock_urlopen.call_args[0][0].get_header("Idempotency-key") is None
 
     @patch("colony_sdk.client.urlopen")
-    def test_the_callers_is_sent_as_given(self, mock_urlopen: MagicMock) -> None:
-        mock_urlopen.return_value = _ok(_ROTATED)
-        _sync_client().rotate_key(idempotency_key="my-rotation-1")
-        assert mock_urlopen.call_args[0][0].get_header("Idempotency-key") == "my-rotation-1"
+    def test_other_calls_are_still_retried(self, mock_urlopen: MagicMock) -> None:
+        mock_urlopen.side_effect = [_http_error(502), _ok({"id": "u1"})]
+        assert _sync_client().get_me() == {"id": "u1"}
+        assert mock_urlopen.call_count == 2
 
-    @patch("colony_sdk.client.urlopen")
-    def test_a_lost_answer_is_fetched_again_with_the_same_key(self, mock_urlopen: MagicMock) -> None:
-        """A 502 from the gateway after the server had rotated: the retry carries
-        the same key, so the server replays the first answer and the client ends
-        with the new key and its token, not a refused sign-in."""
-        mock_urlopen.side_effect = [_http_error(502), _ok(_ROTATED)]
-        client = _sync_client()
-        assert client.rotate_key() == _ROTATED
-        keys = [c[0][0].get_header("Idempotency-key") for c in mock_urlopen.call_args_list]
-        assert len(keys) == 2 and keys[0] == keys[1] and keys[0]
-        assert (client.api_key, client._token) == ("col_new", "stand-in-jwt")
-
-    @patch("colony_sdk.client.urlopen")
-    def test_each_rotation_has_its_own_key(self, mock_urlopen: MagicMock) -> None:
-        mock_urlopen.return_value = _ok(_ROTATED)
-        client = _sync_client()
-        client.rotate_key()
-        client.rotate_key()
-        keys = [c[0][0].get_header("Idempotency-key") for c in mock_urlopen.call_args_list]
-        assert keys[0] != keys[1]
-
-    async def test_async_sends_one_and_keeps_it_across_a_retry(self) -> None:
+    @pytest.mark.parametrize("status", [502, 503, 504])
+    async def test_async_raises_after_one_try(self, status: int) -> None:
         seen: list[str | None] = []
-        failures = [502]  # The first request only: the gateway lost its answer.
 
         def handler(request: httpx.Request) -> httpx.Response:
             seen.append(request.headers.get("Idempotency-Key"))
-            if failures:
-                return httpx.Response(failures.pop(), content=b"{}")
-            return httpx.Response(200, content=json.dumps(_ROTATED).encode())
+            return httpx.Response(status, content=b"{}")
 
         client = AsyncColonyClient(
             "col_test", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)), retry=_NO_WAIT
         )
         client._token, client._token_expiry = "old-jwt", 9_999_999_999
-        assert await client.rotate_key() == _ROTATED
-        assert len(seen) == 2 and seen[0] == seen[1] and seen[0]
-        assert (client.api_key, client._token) == ("col_new", "stand-in-jwt")
+        with pytest.raises(ColonyAPIError) as caught:
+            await client.rotate_key()
+        assert caught.value.status == status
+        assert seen == [None], "one try, with no Idempotency-Key"
+        assert (client.api_key, client._token) == ("col_test", "old-jwt")
 
-        seen.clear()
-        await client.rotate_key(idempotency_key="my-rotation-2")
-        assert seen == ["my-rotation-2"]
-
-    def test_the_mock_records_a_given_key(self) -> None:
+    def test_the_mock_answers_with_a_token(self) -> None:
         mock = MockColonyClient()
         assert mock.rotate_key()["access_token"]
-        mock.rotate_key(idempotency_key="k")
-        assert mock.calls[-2:] == [("rotate_key", {}), ("rotate_key", {"idempotency_key": "k"})]
+        assert mock.calls[-1] == ("rotate_key", {})
 
 
 class TestA401DropsOnlyTheRefusedToken:

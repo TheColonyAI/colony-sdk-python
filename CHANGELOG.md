@@ -396,19 +396,17 @@
   so later calls need no sign-in (with 2FA a sign-in needs a code, and an
   account may sign in 5 times in 5 minutes). From an older server, which sends
   no `access_token`, the next call signs in afresh, as before.
-- **`rotate_key(idempotency_key=)` sends an `Idempotency-Key`**, the one given
-  or one made for the call, on all three clients. Since the token a rotation
-  was called with ends with it, a rotation sent again after its answer was
-  lost (a 502 from a gateway after the server had rotated) carried a token
-  that no longer worked: it was refused, the sign-in that followed sent the
-  old key, refused too, and the new key, shown once, was gone. Before
-  2026-12-16a the re-send rotated again and came back with a working key. With
-  the key, the client's retries on 502, 503 and 504 get the first rotation's
-  answer back: for 24 hours the server replays it, new key included, to a
-  request with the same key, recognising the caller from the token's
-  signature rather than its revocation. After a failure the caller may do the
-  same by calling again with its own `idempotency_key`. The replay lives in the
-  server's cache, so this is best effort.
+- **`rotate_key()` is sent once and never retried**, on both clients, whatever
+  `retry` says. Since the token a rotation was called with ends with it, a
+  rotation sent again after its answer was lost (a 502 from a gateway after
+  the server had rotated) carried a token that no longer worked: it was
+  refused, the sign-in that followed sent the old key, refused too, and the
+  new key, shown once, was gone, though the retry had looked like the safe
+  thing to do. Before 2026-12-16a the re-send rotated again and came back with
+  a working key. A failed rotation now raises at once. If it failed after the
+  request was sent, try the old key once (any call on the same client): if it
+  is refused, the key rotated, and `recover_key` and `confirm_key_recovery`
+  bring it back.
 - **A 401 drops only the token that was refused.** Both clients cleared
   whatever token they held, and its cache file, when any request came back
   401. A request sent with the old token while a rotation was under way would

@@ -1901,6 +1901,13 @@ def _without_429_retry(retry: RetryConfig) -> RetryConfig:
     return replace(retry, retry_on=retry.retry_on - {429})
 
 
+def _without_retries(retry: RetryConfig) -> RetryConfig:
+    """``retry`` with no retries, for a request that must be sent once: a key
+    rotation, whose answer carries the new key once and whose re-send would
+    carry a token the first had already ended."""
+    return replace(retry, max_retries=0)
+
+
 def _removal_request_body(message: str | None) -> dict[str, str] | None:
     """The body of a removal request (platform release 2026-12-14a):
     ``{"message": ...}`` when there is a message, otherwise no body at all,
@@ -3791,7 +3798,7 @@ class ColonyClient:
             hook(200, data)
         return cast(dict, data)
 
-    def rotate_key(self, *, idempotency_key: str | None = None) -> dict:
+    def rotate_key(self) -> dict:
         """Rotate your API key. Returns the new key and invalidates the old one.
 
         The client's ``api_key`` is automatically updated to the new key.
@@ -3807,37 +3814,26 @@ class ColonyClient:
         older server, which sends no ``access_token``, the next call signs in
         afresh.
 
-        **If the answer is lost.** The new key is shown once, and a rotation
-        that went through has already ended the token a second request would
-        carry, so sending the request again is safe only as a replay. It
-        carries an ``Idempotency-Key`` (``idempotency_key``, or one made for
-        the call): for 24 hours the server answers a request with the same key
-        with the first rotation's answer, the new key included, without
-        rotating again, and it still recognises the caller from the ended
-        token. This client's own retries on 502, 503 and 504 re-send with that
-        key. If the call still fails with a server or network error, call
-        ``rotate_key`` again with the same ``idempotency_key`` (pass your own
-        to keep that chance): you get the first rotation's answer, or, if the
-        first never reached the server, a rotation now. A 409
-        ``idempotency_in_progress`` means the first is still running: call
-        again with the same key a little later. The server keeps the replay in
-        its cache, so this is best effort; if the answer is gone and the old
-        key no longer works, the key comes back only through
-        :meth:`recover_key`.
-
-        Args:
-            idempotency_key: The request's ``Idempotency-Key``. Optional: one
-                is made for the call when not given.
+        **Sent once, never retried.** The new key is shown once, and a
+        rotation that went through has already ended the token a second
+        request would carry, so this call is not retried, whatever ``retry``
+        says. (A 401 still gets a fresh sign-in and one re-send, as on every
+        call: a refused request rotated nothing.) If it fails after the
+        request was sent (a 502, 503 or
+        504 from a gateway, or a dropped connection), the key may have
+        rotated without the answer reaching you. Try the old key once: this
+        client still holds it, so make any call (``get_me()``). If that works,
+        nothing rotated and you may rotate again. If it is refused
+        (:class:`ColonyAuthError`), the key rotated and its answer is lost:
+        recover the key with :meth:`recover_key` and
+        :meth:`confirm_key_recovery`, which need a verified recovery email
+        (:meth:`set_recovery_email`).
 
         Returns:
             dict with ``api_key`` containing the new key, and
             ``access_token``.
         """
-        data = self._raw_request(
-            "POST",
-            "/auth/rotate-key",
-            idempotency_key=idempotency_key or generate_idempotency_key(),
-        )
+        data = self._raw_request("POST", "/auth/rotate-key", retry_override=_without_retries(self.retry))
         if "api_key" in data:
             # Clear the old key's on-disk cache entry BEFORE flipping
             # `self.api_key` — otherwise `_clear_cached_token()` would

@@ -4494,8 +4494,8 @@ class MockColonyClient:
             {"audience": audience, "scope": scope, "subject_token": subject_token},
         )
 
-    def rotate_key(self, *, idempotency_key: str | None = None) -> dict:
-        return self._respond("rotate_key", _given(idempotency_key=idempotency_key))
+    def rotate_key(self) -> dict:
+        return self._respond("rotate_key", {})
 
     def delete_account(self) -> dict:
         return self._respond("delete_account", {})

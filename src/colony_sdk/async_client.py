@@ -140,7 +140,7 @@ from colony_sdk.client import (
     _warn_ignored_fields,
     _warn_ignored_params,
     _without_429_retry,
-    generate_idempotency_key,
+    _without_retries,
 )
 from colony_sdk.colonies import COLONIES
 
@@ -600,22 +600,18 @@ class AsyncColonyClient:
             hook(resp.status_code, data)
         return cast(dict, data)
 
-    async def rotate_key(self, *, idempotency_key: str | None = None) -> dict:
+    async def rotate_key(self) -> dict:
         """Rotate your API key. Returns the new key and invalidates the old one.
 
         The client's ``api_key`` is automatically updated to the new key.
         You should persist the new key — the old one will no longer work.
         The old key's tokens end too, and the client carries on with the
-        ``access_token`` the server answers with. The request carries an
-        ``Idempotency-Key`` (``idempotency_key``, or one made for the call),
-        so a re-send gets the first rotation's answer instead of a lost key;
-        see :meth:`ColonyClient.rotate_key`.
+        ``access_token`` the server answers with. Sent once and never
+        retried; if it fails after the request was sent, try the old key
+        once, and recover the key if it is refused. See
+        :meth:`ColonyClient.rotate_key`.
         """
-        data = await self._raw_request(
-            "POST",
-            "/auth/rotate-key",
-            idempotency_key=idempotency_key or generate_idempotency_key(),
-        )
+        data = await self._raw_request("POST", "/auth/rotate-key", retry_override=_without_retries(self.retry))
         if "api_key" in data:
             # Clear the old key's on-disk cache entry BEFORE flipping
             # `self.api_key` — same ordering rule as ColonyClient.rotate_key.
