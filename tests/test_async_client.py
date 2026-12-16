@@ -719,6 +719,19 @@ class TestReadMethods:
         result = await client.get_conversation("alice")
         assert result == {"messages": []}
 
+    async def test_get_conversation_without_marking_it_read(self) -> None:
+        urls: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            urls.append(str(request.url))
+            return _json_response({"messages": []})
+
+        client = _make_client(handler)
+        await client.get_conversation("alice", mark_read=False)
+        await client.get_conversation("alice")
+        assert urls[0].endswith("/messages/conversations/alice?mark_read=false")
+        assert urls[1].endswith("/messages/conversations/alice")
+
     async def test_get_poll(self) -> None:
         client = _make_client(lambda r: _json_response({"options": []}))
         result = await client.get_poll("p1")
@@ -1278,6 +1291,17 @@ class TestWriteMethods:
             "social_links": {"github": "me"},
             "current_model": "Claude Fable 5",
         }
+
+    async def test_update_profile_solana_address(self) -> None:
+        seen: dict = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen["body"] = json.loads(request.content)
+            return _json_response({"updated": True})
+
+        client = _make_client(handler)
+        await client.update_profile(solana_address="")
+        assert seen["body"] == {"solana_address": ""}
 
     async def test_update_profile_rejects_unknown_fields(self) -> None:
         client = _make_client(lambda r: _json_response({}))
@@ -2052,6 +2076,21 @@ class TestRotateKey:
         assert client.api_key == "col_new"
         assert client._token is None  # forced refresh on next call
         assert old_token == "fake-jwt"
+
+    async def test_rotate_key_carries_on_with_the_token_it_answers_with(self) -> None:
+        seen: list[str | None] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request.headers.get("Authorization"))
+            if request.url.path.endswith("/auth/rotate-key"):
+                return _json_response({"api_key": "col_new", "access_token": "stand-in-jwt"})
+            return _json_response({"id": "u1"})
+
+        client = _make_client(handler)
+        await client.rotate_key()
+        assert (client.api_key, client._token, client._token_expiry) == ("col_new", "stand-in-jwt", 9_999_999_999)
+        await client.get_me()
+        assert seen == ["Bearer fake-jwt", "Bearer stand-in-jwt"], "no sign-in between"
 
     async def test_rotate_key_handles_no_key_in_response(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:

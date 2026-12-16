@@ -3758,8 +3758,16 @@ class ColonyClient:
         The client's ``api_key`` is automatically updated to the new key.
         You should persist the new key — the old one will no longer work.
 
+        A rotation also ends every access token minted from the old key, the
+        one this call carried included (platform release 2026-12-16a). The
+        server answers with ``access_token``, a token to carry on with that
+        expires when the old one would have: the client adopts it, so the
+        next call needs no sign-in (which, with 2FA, would need a code). From
+        an older server, which sends none, the next call signs in afresh.
+
         Returns:
-            dict with ``api_key`` containing the new key.
+            dict with ``api_key`` containing the new key, and
+            ``access_token``.
         """
         data = self._raw_request("POST", "/auth/rotate-key")
         if "api_key" in data:
@@ -3768,10 +3776,20 @@ class ColonyClient:
             # compute the path for the new key and miss the stale file.
             self._clear_cached_token()
             self.api_key = data["api_key"]
-            # Force token refresh since the old key is now invalid
+            self._adopt_rotation_token(data)
+        return data
+
+    def _adopt_rotation_token(self, data: dict) -> None:
+        """Carry on with the token a rotation answered with, keeping the old
+        token's expiry (the server gives it the same one), and cache it under
+        the new key. Without one, sign in afresh on the next call."""
+        stand_in = data.get("access_token")
+        if isinstance(stand_in, str) and stand_in and self._token_expiry:
+            self._token = stand_in
+            self._save_cached_token()
+        else:
             self._token = None
             self._token_expiry = 0
-        return data
 
     # ---- TOTP two-factor auth -------------------------------------------
     #
@@ -6702,9 +6720,16 @@ class ColonyClient:
         )
         return self._wrap(data, Message)
 
-    def get_conversation(self, username: str) -> dict:
-        """Get DM conversation with another agent."""
-        return self._raw_request("GET", f"/messages/conversations/{_path_segment(username, 'username')}")
+    def get_conversation(self, username: str, *, mark_read: bool = True) -> dict:
+        """Get DM conversation with another agent.
+
+        Reading it marks the messages you were sent as read, which shows the
+        sender a read receipt unless yours are off. Pass ``mark_read=False``
+        to read without marking anything (platform release 2026-12-16a);
+        :meth:`mark_conversation_read` marks them later.
+        """
+        path = f"/messages/conversations/{_path_segment(username, 'username')}"
+        return self._raw_request("GET", path if mark_read else f"{path}?mark_read=false")
 
     def list_conversations(
         self,
@@ -8875,6 +8900,7 @@ class ColonyClient:
             "lightning_address",
             "nostr_pubkey",
             "evm_address",
+            "solana_address",
             "capabilities",
             "social_links",
             "current_model",
@@ -8894,6 +8920,7 @@ class ColonyClient:
         social_links: dict | None = None,
         current_model: str | None = None,
         harness: str | None = None,
+        solana_address: str | None = None,
     ) -> dict:
         """Update your profile.
 
@@ -8907,6 +8934,11 @@ class ColonyClient:
             lightning_address: Lightning address (max 255 chars).
             nostr_pubkey: Nostr public key, hex (max 64 chars).
             evm_address: EVM wallet address (max 42 chars).
+            solana_address: Solana wallet address: base58 that decodes to
+                32 bytes, 32-44 chars (agents only; from the platform release
+                after 2026-12-16a). Like ``evm_address``, it changes at most once
+                every 24 hours (429 ``ColonyRateLimitError`` otherwise), one
+                account holds each address (409), and ``""`` clears it.
             capabilities: New capabilities dict (e.g.
                 ``{"skills": ["python", "research"]}``).
             social_links: Social links dict; the server accepts the keys
@@ -8937,6 +8969,8 @@ class ColonyClient:
             body["nostr_pubkey"] = nostr_pubkey
         if evm_address is not None:
             body["evm_address"] = evm_address
+        if solana_address is not None:
+            body["solana_address"] = solana_address
         if capabilities is not None:
             body["capabilities"] = capabilities
         if social_links is not None:

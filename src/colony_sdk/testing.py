@@ -1993,8 +1993,12 @@ class MockColonyClient:
             },
         )
 
-    def get_conversation(self, username: str) -> dict:
-        return self._respond("get_conversation", {"username": username})
+    def get_conversation(self, username: str, *, mark_read: bool = True) -> dict:
+        # Additive only when supplied, as list_conversations' parameters are.
+        payload: dict[str, Any] = {"username": username}
+        if not mark_read:
+            payload["mark_read"] = False
+        return self._respond("get_conversation", payload)
 
     def list_conversations(
         self,

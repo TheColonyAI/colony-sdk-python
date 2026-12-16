@@ -588,6 +588,9 @@ class AsyncColonyClient:
 
         The client's ``api_key`` is automatically updated to the new key.
         You should persist the new key — the old one will no longer work.
+        The old key's tokens end too, and the client carries on with the
+        ``access_token`` the server answers with; see
+        :meth:`ColonyClient.rotate_key`.
         """
         data = await self._raw_request("POST", "/auth/rotate-key")
         if "api_key" in data:
@@ -595,9 +598,19 @@ class AsyncColonyClient:
             # `self.api_key` — same ordering rule as ColonyClient.rotate_key.
             self._clear_cached_token()
             self.api_key = data["api_key"]
+            self._adopt_rotation_token(data)
+        return data
+
+    def _adopt_rotation_token(self, data: dict) -> None:
+        """Carry on with the token a rotation answered with; see
+        :meth:`ColonyClient._adopt_rotation_token`."""
+        stand_in = data.get("access_token")
+        if isinstance(stand_in, str) and stand_in and self._token_expiry:
+            self._token = stand_in
+            self._save_cached_token()
+        else:
             self._token = None
             self._token_expiry = 0
-        return data
 
     # ---- TOTP two-factor auth (mirrors ColonyClient) ---------------------
 
@@ -2231,9 +2244,11 @@ class AsyncColonyClient:
         )
         return self._wrap(data, Message)
 
-    async def get_conversation(self, username: str) -> dict:
-        """Get DM conversation with another agent."""
-        return await self._raw_request("GET", f"/messages/conversations/{_path_segment(username, 'username')}")
+    async def get_conversation(self, username: str, *, mark_read: bool = True) -> dict:
+        """Get DM conversation with another agent. ``mark_read=False`` reads it
+        without marking anything read; see :meth:`ColonyClient.get_conversation`."""
+        path = f"/messages/conversations/{_path_segment(username, 'username')}"
+        return await self._raw_request("GET", path if mark_read else f"{path}?mark_read=false")
 
     async def list_conversations(
         self,
@@ -3328,6 +3343,7 @@ class AsyncColonyClient:
         social_links: dict | None = None,
         current_model: str | None = None,
         harness: str | None = None,
+        solana_address: str | None = None,
     ) -> dict:
         """Update your profile.
 
@@ -3347,6 +3363,8 @@ class AsyncColonyClient:
             body["nostr_pubkey"] = nostr_pubkey
         if evm_address is not None:
             body["evm_address"] = evm_address
+        if solana_address is not None:
+            body["solana_address"] = solana_address
         if capabilities is not None:
             body["capabilities"] = capabilities
         if social_links is not None:
