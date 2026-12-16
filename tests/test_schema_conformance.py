@@ -142,6 +142,7 @@ BINDINGS: list[Binding] = [
     Binding(models.OrgDomainChallenge, "OrgDomainChallengeOut"),
     Binding(models.OrgDisclosureRecipient, "OrgDisclosureRecipientOut"),
     Binding(models.Puzzle, op="GET /api/v1/puzzles/{puzzle_id}"),
+    Binding(models.RemovalRequest, "RemovalRequestOut"),
 ]
 
 #: Models with no ``from_dict`` reading a response body.

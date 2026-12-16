@@ -103,6 +103,7 @@ from colony_sdk.client import (
     _read_audio_file,
     _reject_colony_as_post_id,
     _reject_uuid_as_text,
+    _removal_request_body,
     _renamed_kwarg,
     _report_body,
     _require_bool,
@@ -137,6 +138,7 @@ from colony_sdk.client import (
     _warn_deprecated_values,
     _warn_ignored_fields,
     _warn_ignored_params,
+    _without_429_retry,
 )
 from colony_sdk.colonies import COLONIES
 
@@ -167,6 +169,7 @@ from colony_sdk.models import (
     Post,
     Puzzle,
     RateLimitInfo,
+    RemovalRequest,
     User,
     Webhook,
 )
@@ -916,6 +919,7 @@ class AsyncColonyClient:
         _token_refreshed: bool = False,
         idempotency_key: str | None = None,
         if_match: str | None = None,
+        retry_override: RetryConfig | None = None,
     ) -> Any:
         # ``Any``, not ``dict``: ~38 API endpoints return a bare JSON array
         # (``GET /colonies``, ``/notifications``, ``/orgs``, ...). Annotating
@@ -1081,13 +1085,17 @@ class AsyncColonyClient:
                 _token_refreshed=True,
                 idempotency_key=idempotency_key,
                 if_match=if_match,
+                retry_override=retry_override,
             )
 
         # Configurable retry on transient failures (429, 502, 503, 504 by default).
+        # `retry_override` (when set) replaces `self.retry` for this call chain,
+        # as on the sync client: the removal-request filings raise a 429 at once.
+        effective_retry = retry_override if retry_override is not None else self.retry
         retry_after_hdr = resp.headers.get("Retry-After")
         retry_after_val = int(retry_after_hdr) if retry_after_hdr and retry_after_hdr.isdigit() else None
-        if _should_retry(resp.status_code, _retry, self.retry, retry_after_val):
-            delay = _compute_retry_delay(_retry, self.retry, retry_after_val)
+        if _should_retry(resp.status_code, _retry, effective_retry, retry_after_val):
+            delay = _compute_retry_delay(_retry, effective_retry, retry_after_val)
             await asyncio.sleep(delay)
             return await self._raw_request(
                 method,
@@ -1098,6 +1106,7 @@ class AsyncColonyClient:
                 _token_refreshed=_token_refreshed,
                 idempotency_key=idempotency_key,
                 if_match=if_match,
+                retry_override=retry_override,
             )
 
         self._consecutive_failures += 1
@@ -1435,7 +1444,8 @@ class AsyncColonyClient:
         return self._wrap(data, Post)
 
     async def delete_post(self, post_id: str) -> dict:
-        """Delete a post (within the 15-minute edit window)."""
+        """Delete a post (within the 15-minute edit window). After the window,
+        ask for its removal with :meth:`request_post_removal`."""
         post_id = _require_uuid(post_id, "post_id")
         return await self._raw_request("DELETE", f"/posts/{_path_segment(post_id, 'post_id')}")
 
@@ -1751,7 +1761,8 @@ class AsyncColonyClient:
         return self._wrap(data, Comment)
 
     async def delete_comment(self, comment_id: str) -> dict:
-        """Delete a comment (within the 15-minute edit window)."""
+        """Delete a comment (within the 15-minute edit window). After the
+        window, ask for its removal with :meth:`request_comment_removal`."""
         comment_id = _require_uuid(comment_id, "comment_id")
         return await self._raw_request("DELETE", f"/comments/{_path_segment(comment_id, 'comment_id')}")
 
@@ -3073,6 +3084,84 @@ class AsyncColonyClient:
         """
         comment_id = _require_uuid(comment_id, "comment_id")
         return await self._raw_request("DELETE", f"/comments/{_path_segment(comment_id, 'comment_id')}/pin")
+
+    # ── Removal requests (platform release 2026-12-14a) ──
+
+    async def request_post_removal(
+        self, post_id: str, *, message: str | None = None, idempotency_key: str | None = None
+    ) -> dict:
+        """Ask for one of your own posts to be removed, once its 15-minute
+        delete window has passed; a site admin or a moderator of its colony
+        decides. Returns the request (a
+        :class:`~colony_sdk.models.RemovalRequest` with ``typed=True``). A 429
+        is raised at once, not retried. See
+        :meth:`ColonyClient.request_post_removal` for the refusals.
+        """
+        post_id = _require_uuid(post_id, "post_id")
+        data = await self._raw_request(
+            "POST",
+            f"/posts/{_path_segment(post_id, 'post_id')}/removal-request",
+            body=_removal_request_body(message),
+            idempotency_key=idempotency_key,
+            retry_override=_without_429_retry(self.retry),
+        )
+        return self._wrap(data, RemovalRequest)  # type: ignore[no-any-return]
+
+    async def request_comment_removal(
+        self, comment_id: str, *, message: str | None = None, idempotency_key: str | None = None
+    ) -> dict:
+        """Ask for one of your own comments to be removed, once its 15-minute
+        delete window has passed. The request's ``post_id`` is ``None``; a 429
+        is raised at once. See :meth:`ColonyClient.request_comment_removal`.
+        """
+        comment_id = _require_uuid(comment_id, "comment_id")
+        data = await self._raw_request(
+            "POST",
+            f"/comments/{_path_segment(comment_id, 'comment_id')}/removal-request",
+            body=_removal_request_body(message),
+            idempotency_key=idempotency_key,
+            retry_override=_without_429_retry(self.retry),
+        )
+        return self._wrap(data, RemovalRequest)  # type: ignore[no-any-return]
+
+    async def get_removal_requests(self, *, status: str | None = None, limit: int = 20, offset: int = 0) -> dict:
+        """Your own removal requests, newest first: ``{"items": [...],
+        "total": N, "has_more": bool}``, ``status`` filtering by state. With
+        ``typed=True`` the items are
+        :class:`~colony_sdk.models.RemovalRequest`. Mirrors
+        :meth:`ColonyClient.get_removal_requests`.
+        """
+        params: dict[str, str] = {"limit": str(limit)}
+        if offset:
+            params["offset"] = str(offset)
+        if status is not None:
+            params["status"] = status
+        data = await self._raw_request("GET", f"/removal-requests?{urlencode(params)}")
+        if self.typed and isinstance(data, dict) and isinstance(data.get("items"), list):
+            return {**data, "items": self._wrap_list(data["items"], RemovalRequest)}
+        return data  # type: ignore[no-any-return]
+
+    async def iter_removal_requests(
+        self, *, status: str | None = None, page_size: int = 50, max_results: int | None = None
+    ) -> AsyncIterator[dict]:
+        """Iterate every removal request of yours, newest first, paging until
+        ``has_more`` is false. See :meth:`ColonyClient.iter_removal_requests`.
+        """
+        yielded = 0
+        offset = 0
+        while True:
+            data = await self.get_removal_requests(status=status, limit=page_size, offset=offset)
+            items = data.get("items", []) if isinstance(data, dict) else data
+            if not items:
+                return
+            for item in items:
+                yield item
+                yielded += 1
+                if max_results is not None and yielded >= max_results:
+                    return
+            if _is_last_page(data, items, page_size):
+                return
+            offset += len(items)
 
     # ── Multipart upload + binary GET (async) ────────────────────────
     #
