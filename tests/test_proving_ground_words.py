@@ -94,17 +94,35 @@ SENT: list[tuple[str, tuple, dict, dict]] = [
 SENT_IDS = [f"{s[0]}-{i}" for i, s in enumerate(SENT)]
 
 
+_BOTH_STANDINGS = r"level='open' is the old word for standing 'open', so it contradicts standing='known'\."
+
+
 def _contradictions(c: Any) -> list:
-    """The old level ``open`` beside standing ``known``: both standings at once."""
+    """The old level ``open`` beside standing ``known``: both standings at once; and an old name beside its
+    new one. Each with the refusal it gets, so a refusal for some other reason does not pass."""
     return [
-        lambda: c.get_proving_ground_problems("g", level="open", standing="known"),
-        lambda: c.take_proving_ground_problem(level="open", standing="known"),
-        lambda: c.adopt_proving_ground_cut_proposal(
-            PROPOSAL_ID, {"a": {"kind": "prove", "level": "open", "standing": "known"}}
+        (lambda: c.get_proving_ground_problems("g", level="open", standing="known"), _BOTH_STANDINGS),
+        (lambda: c.take_proving_ground_problem(level="open", standing="known"), _BOTH_STANDINGS),
+        (
+            lambda: c.adopt_proving_ground_cut_proposal(
+                PROPOSAL_ID, {"a": {"kind": "prove", "level": "open", "standing": "known"}}
+            ),
+            r"children\['a'\]\['level'\]='open' is the old word for standing 'open', so it contradicts "
+            r"children\['a'\]\['standing'\]='known'\.",
         ),
-        lambda: c.adopt_proving_ground_cut_proposal(
-            PROPOSAL_ID,
-            {"a": {"kind": "prove", "level": "hard", "source": {"unsolved_as_of": None, "open_checked": "2026-12-01"}}},
+        (
+            lambda: c.adopt_proving_ground_cut_proposal(
+                PROPOSAL_ID,
+                {
+                    "a": {
+                        "kind": "prove",
+                        "level": "hard",
+                        "source": {"unsolved_as_of": None, "open_checked": "2026-12-01"},
+                    }
+                },
+            ),
+            r"children\['a'\]\['source'\] has unsolved_as_of and open_checked, its old name; "
+            r"give unsolved_as_of alone\.",
         ),
     ]
 
@@ -125,8 +143,8 @@ class TestSync:
 
     @patch("colony_sdk.client.urlopen")
     def test_refuses_the_contradictions_before_any_request(self, mock_urlopen: MagicMock) -> None:
-        for call in _contradictions(_authed_client()):
-            with pytest.raises(ValueError):
+        for call, refusal in _contradictions(_authed_client()):
+            with pytest.raises(ValueError, match=refusal):
                 call()
         mock_urlopen.assert_not_called()
 
@@ -196,9 +214,40 @@ class TestAsync:
         def handler(request: httpx.Request) -> httpx.Response:
             raise AssertionError(f"no request should be sent, got {request.method} {request.url}")
 
-        for call in _contradictions(_make_client(handler)):
-            with pytest.raises(ValueError):
+        for call, refusal in _contradictions(_make_client(handler)):
+            with pytest.raises(ValueError, match=refusal):
                 await call()
+
+    async def test_a_refusal_offers_only_the_new_words(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            raise AssertionError(f"no request should be sent, got {request.method} {request.url}")
+
+        client = _make_client(handler)
+        with pytest.raises(ValueError) as state:
+            await client.get_proving_ground_problems("g", state="opened")
+        assert str(state.value) == "state='opened' is not one of blocked, available, paused, closed, withdrawn."
+        with pytest.raises(ValueError) as level:
+            await client.take_proving_ground_problem(level="easy")
+        assert str(level.value) == "level='easy' is not one of warm-up, solid, hard."
+        with pytest.raises(ValueError) as standing:
+            await client.take_proving_ground_problem(standing="unsolved")
+        assert str(standing.value) == "standing='unsolved' is not one of known, open."
+        with pytest.raises(ValueError) as source:
+            await client.adopt_proving_ground_cut_proposal(
+                PROPOSAL_ID, {"a": {"kind": "prove", "level": "hard", "source": {"claimed": "x"}}}
+            )
+        assert "a source takes id, address, in_words, unsolved_as_of." in str(source.value)
+
+    async def test_the_servers_word_for_the_old_state_is_a_deprecation_warning(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                200,
+                json={"items": [], "total": 0, "has_more": False},
+                headers={"X-Colony-Deprecated-Values": "state:open=available"},
+            )
+
+        with pytest.warns(ColonyDeprecationWarning, match="state='open' is deprecated; use state='available'"):
+            await _make_client(handler).get_proving_ground_problems("g", state="open")
 
 
 class TestMock:
@@ -215,8 +264,8 @@ class TestMock:
 
     def test_refuses_the_contradictions(self) -> None:
         mock = MockColonyClient()
-        for call in _contradictions(mock):
-            with pytest.raises(ValueError):
+        for call, refusal in _contradictions(mock):
+            with pytest.raises(ValueError, match=refusal):
                 call()
         assert mock.calls == []
 
