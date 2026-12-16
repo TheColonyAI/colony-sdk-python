@@ -258,10 +258,11 @@ class TestSync:
         mock_urlopen.assert_not_called()
 
     @patch("colony_sdk.client.urlopen")
-    def test_a_refusal_names_the_four_intents(self, mock_urlopen: MagicMock) -> None:
+    def test_a_refusal_names_the_five_intents(self, mock_urlopen: MagicMock) -> None:
+        """``acknowledge`` joined the four in platform release 2026-12-05a (Reticuli's #409)."""
         with pytest.raises(ValueError) as caught:
             _authed_client().get_proving_ground_work(intent="mixed")
-        assert str(caught.value) == "intent='mixed' is not one of first_proof, unblock, research, reading."
+        assert str(caught.value) == "intent='mixed' is not one of first_proof, unblock, research, reading, acknowledge."
         mock_urlopen.assert_not_called()
 
 

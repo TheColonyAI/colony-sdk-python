@@ -458,7 +458,14 @@ class TestSync:
 
     @pytest.mark.parametrize(
         "day",
-        ["2026-12-01", dt.date(2026, 12, 1), dt.datetime(2026, 12, 1, 23, 59, tzinfo=dt.timezone.utc)],
+        [
+            "2026-12-01",
+            dt.date(2026, 12, 1),
+            dt.datetime(2026, 12, 1, 23, 59, tzinfo=dt.timezone.utc),
+            # An export's day is a UTC day: an aware datetime is converted to UTC first.
+            dt.datetime(2026, 12, 2, 1, 0, tzinfo=dt.timezone(dt.timedelta(hours=2))),
+            dt.datetime(2026, 12, 1, 22, 0),
+        ],
     )
     @patch("colony_sdk.client.urlopen")
     def test_a_ledger_export_is_the_files_text(self, mock_urlopen: MagicMock, day: object) -> None:

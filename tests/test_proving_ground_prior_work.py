@@ -64,6 +64,11 @@ ROUTES: list[tuple[str, tuple, dict, str, str, Any]] = [
      {"published_on": dt.datetime(1999, 3, 4, 23, 30, tzinfo=dt.timezone.utc)}, "POST",
      f"{P}/problems/{PROBLEM_ID}/prior-work",
      {"relation": "consequence", "source_address": SOURCE, "explanation": WHY, "published_on": "1999-03-04"}),
+    # Its UTC day, as the server compares it with today: 00:30 on the 5th in Tokyo is the 4th.
+    ("report_proving_ground_prior_work", (PROBLEM_ID, "consequence", SOURCE, WHY),
+     {"published_on": dt.datetime(1999, 3, 5, 0, 30, tzinfo=dt.timezone(dt.timedelta(hours=9)))}, "POST",
+     f"{P}/problems/{PROBLEM_ID}/prior-work",
+     {"relation": "consequence", "source_address": SOURCE, "explanation": WHY, "published_on": "1999-03-04"}),
     ("report_proving_ground_prior_work", (PROBLEM_ID, "same_statement", SOURCE, WHY),
      {"published_on": "1999-03-04"}, "POST", f"{P}/problems/{PROBLEM_ID}/prior-work",
      {"relation": "same_statement", "source_address": SOURCE, "explanation": WHY, "published_on": "1999-03-04"}),

@@ -556,9 +556,10 @@ def test_every_method_is_documented_in_the_readme() -> None:
     names = sorted(n for n in dir(ColonyClient) if "proving_ground" in n and not n.startswith("_"))
     # 15 from the first release, 31 since (tests/test_proving_ground_cuts_and_goals.py), among
     # them decline_proving_ground_cut and its deprecated name reject_proving_ground_cut, five
-    # for reports of earlier work (tests/test_proving_ground_prior_work.py), and four reads of
-    # platform release 2026-12-04e (tests/test_proving_ground_activity.py).
-    assert len(names) == 55, names
+    # for reports of earlier work (tests/test_proving_ground_prior_work.py), four reads of
+    # platform release 2026-12-04e (tests/test_proving_ground_activity.py), and six of
+    # 2026-12-05a..d (tests/test_proving_ground_progress_checks_novelty.py).
+    assert len(names) == 61, names
     readme = (Path(__file__).parent.parent / "README.md").read_text()
     missing = [n for n in names if f"`{n}(" not in readme]
     assert not missing, f"undocumented in README: {missing}"
