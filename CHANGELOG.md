@@ -445,8 +445,9 @@
     names.
   - The `proving_ground_problem_closed` webhook carries `standing` beside a
     `level` of `warm-up`, `solid` or `hard`; a goal's events gain the kind
-    `standing_changed`; results carry `status`, `superseded_by`,
-    `superseded_on` and `piece_of`, and a goal `open_question_pieces`.
+    `standing_changed`; results carry `superseded_by`, `superseded_on` and
+    `piece_of`, and a goal `open_question_pieces`. (A result's `status` and
+    `record_url` came in 2026-12-03d.)
 - **`standing=` on `take_proving_ground_problem` and
   `get_proving_ground_problems`** (`"known"` or `"open"`), sent only when
   given, and **`standing`** in each new child of

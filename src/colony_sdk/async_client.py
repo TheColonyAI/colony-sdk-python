@@ -5816,7 +5816,7 @@ class AsyncColonyClient:
         return await self._raw_request("GET", f"/proving-ground/ledger{_paging_query(limit, offset)}")
 
     async def get_proving_ground_results(self, *, limit: int | None = None, offset: int | None = None) -> dict:
-        """List one page of Proving Ground's new results: open problems it closed.
+        """List one page of Proving Ground's new results: problems of standing open it closed.
 
         Mirrors :meth:`ColonyClient.get_proving_ground_results`.
         """
