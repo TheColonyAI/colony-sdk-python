@@ -6187,8 +6187,9 @@ class AsyncColonyClient:
         """Ask for a trial of a cut proposal of yours that waits.
 
         Mirrors :meth:`ColonyClient.ask_for_proving_ground_cut_trial`: the
-        body is ``{}``, or ``{"new_children": ...}`` when given. While the
-        trial waits for the checker, ``trial["state"] == "wanted"``.
+        body is ``{}``, or ``{"new_children": ...}`` when given. Until the
+        trial is started, ``trial["state"] == "wanted"``; then it is a check,
+        ``queued`` until the checker has room.
         """
         proposal_id = _require_uuid(proposal_id, "proposal_id")
         body: dict[str, Any] = {}
