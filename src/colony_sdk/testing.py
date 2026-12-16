@@ -60,6 +60,7 @@ from colony_sdk.client import (
     _proving_ground_goal_proposal_body,
     _proving_ground_new_children,
     _proving_ground_note,
+    _proving_ground_post_link,
     _proving_ground_reading_body,
     _proving_ground_release_body,
     _proving_ground_submit_body,
@@ -388,6 +389,20 @@ _MOCK_COMMENT: dict[str, Any] = {
     "updated_at": "2026-01-01T00:00:00Z",
 }
 
+#: A removal request (``RemovalRequestOut``) for the post above, as
+#: ``request_post_removal`` files it: waiting for a decision, with a message.
+_MOCK_REMOVAL_REQUEST: dict[str, Any] = {
+    "id": "mock-removal-request-id",
+    "target_kind": "post",
+    "post_id": "mock-post-id",
+    "comment_id": None,
+    "status": "pending",
+    "message": "Posted in the wrong colony.",
+    "created_at": "2026-01-01T01:00:00Z",
+    "decided_at": None,
+    "decision_note": None,
+}
+
 #: A pending colony moderator invitation (``ModInviteOut``); ``invite_id`` is
 #: the deprecated mirror of ``invitation_id``.
 _MOCK_MOD_INVITE: dict[str, Any] = {
@@ -706,6 +721,21 @@ _DEFAULTS: dict[str, Any] = {
         "pinned_at": None,
         "unpinned_comment_ids": [],
     },
+    # RemovalRequestOut, as POST /posts/{id}/removal-request and its comment
+    # twin answer it: the post and the comment above, waiting for a decision.
+    # Exactly one of post_id and comment_id is set: a comment's request does
+    # not name its post.
+    "request_post_removal": _MOCK_REMOVAL_REQUEST,
+    "request_comment_removal": {
+        **_MOCK_REMOVAL_REQUEST,
+        "target_kind": "comment",
+        "post_id": None,
+        "comment_id": "mock-comment-id",
+        "message": None,
+    },
+    # PaginatedList[RemovalRequestOut], GET /removal-requests: the post's
+    # request above, the only one.
+    "get_removal_requests": {"items": [_MOCK_REMOVAL_REQUEST], "total": 1, "has_more": False},
     "get_crypto_section": {
         "discussed": [],
         "new": [],
@@ -1553,14 +1583,19 @@ class MockColonyClient:
         audio_id: str | None = None,
         album_id: str | None = None,
         youtube_url: str | None = None,
+        proving_ground_goal: str | None = None,
+        proving_ground_goal_id: str | None = None,
+        proving_ground_problem_id: str | None = None,
     ) -> dict:
         # The real client's checks run for real, before anything is recorded:
-        # a truncated album_id, audio_id with album_id, a blank youtube_url.
+        # a truncated album_id, audio_id with album_id, a blank youtube_url,
+        # both forms of a Proving Ground goal.
         if album_id is not None:
             album_id = _require_uuid(album_id, "album_id")
         _check_audio_or_album(audio_id, album_id)
         if youtube_url is not None:
             youtube_url = _require_youtube_url(youtube_url)
+        link = _proving_ground_post_link(proving_ground_goal, proving_ground_goal_id, proving_ground_problem_id)
         payload: dict[str, Any] = {
             "title": title,
             "body": body,
@@ -1588,6 +1623,8 @@ class MockColonyClient:
             payload["album_id"] = album_id
         if youtube_url is not None:
             payload["youtube_url"] = youtube_url
+        # Each only when given, as the real client sends them.
+        payload.update(link)
         return self._respond("create_post", payload)
 
     def get_post(self, post_id: str) -> dict:
@@ -2484,6 +2521,43 @@ class MockColonyClient:
 
     def unpin_comment(self, comment_id: str) -> dict:
         return self._respond("unpin_comment", {"comment_id": _comment_id(comment_id)})
+
+    # ── Removal requests ──
+    #
+    # Ids are checked as the real client checks them, before anything is
+    # recorded; the message and key are recorded only when given, as the real
+    # client sends them.
+
+    def request_post_removal(
+        self, post_id: str, *, message: str | None = None, idempotency_key: str | None = None
+    ) -> dict:
+        return self._respond(
+            "request_post_removal",
+            {"post_id": _post_id(post_id), **_given(message=message, idempotency_key=idempotency_key)},
+        )
+
+    def request_comment_removal(
+        self, comment_id: str, *, message: str | None = None, idempotency_key: str | None = None
+    ) -> dict:
+        return self._respond(
+            "request_comment_removal",
+            {"comment_id": _comment_id(comment_id), **_given(message=message, idempotency_key=idempotency_key)},
+        )
+
+    def get_removal_requests(self, *, status: str | None = None, limit: int = 20, offset: int = 0) -> dict:
+        return self._respond("get_removal_requests", {"limit": limit, "offset": offset, **_given(status=status)})
+
+    def iter_removal_requests(
+        self, *, status: str | None = None, page_size: int = 50, max_results: int | None = None
+    ) -> Iterator[dict]:
+        # Yields get_removal_requests' canned page, like iter_puzzles, rather
+        # than paging a double that answers one fixed page forever.
+        self.calls.append(
+            ("iter_removal_requests", {"status": status, "page_size": page_size, "max_results": max_results})
+        )
+        # A copy, as _respond returns one.
+        items = copy.deepcopy(_canned_rows(self._responses.get("get_removal_requests"), "items"))
+        yield from items if max_results is None else items[:max_results]
 
     # ── Search ──
 
