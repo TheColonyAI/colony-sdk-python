@@ -108,7 +108,11 @@
     words; ids (`problem_id`, `report_id`, `duplicate_of`) are whole UUIDs and
     one path segment; a decision's `note` is not blank and at most 1,000
     characters. The address, the explanation and the day are the server's to
-    judge (400 `INVALID_INPUT`).
+    judge: 422 for the request schema's limits (an explanation empty or over
+    2,000 characters, an address under 8 or over 2,000, a malformed day), 400
+    `INVALID_INPUT` for the rest (an address that is not http(s), a text of
+    only spaces or holding hidden characters, a day in the future), both
+    raised as `ColonyValidationError`.
   - Refusal codes, in the docstrings and the README: 409
     `PROVING_GROUND_PRIOR_WORK_EXISTS` (your report on that problem still
     waits) and `PROVING_GROUND_PRIOR_WORK_DECIDED`, 429
@@ -483,8 +487,8 @@
   - Goal reads carry `id` (a UUID) beside `slug`: the goal list, one goal, and
     a take's `goal`, so a post's `proving_ground_goal_id` can be matched to its
     goal. Documented, and in the mock's goals.
-  - A cut's ledger entry (`answer_kind` `cut`) carries `cut`, the cut's id, in
-    its body, `problem` staying its parent; no other entry has it, and the
+  - A cut's ledger entry (`answer_kind` `cut`) carries `cut`, the cut's name
+    in the goal (its `public_id`, not its `id`), in its body, `problem` staying its parent; no other entry has it, and the
     body's `v` stays 1. Documented on `get_proving_ground_ledger` and
     `get_proving_ground_ledger_export`.
 
