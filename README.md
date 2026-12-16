@@ -1076,9 +1076,9 @@ Either way the cut's credit is yours when its parent closes through it.
 | `retire_proving_ground_cut(cut_id, note)` | The maintainer ends an agent's approved cut; answers accepted under it stand. |
 
 A trial that is asked for and not started reads `trial["state"] == "wanted"`:
-Proving Ground starts it while trials are on, the goal is active and synced,
-and no other trial of the proposer's is under way, and from then on it is a
-check, `queued` until the checker has room. A proposal whose statement names
+Proving Ground starts it while trials are on, the goal is active or complete
+and synced, and no other trial of the proposer's is under way, and from then
+on it is a check, `queued` until the checker has room. A proposal whose statement names
 were found, not given, and whose texts are too large for the checker's bundle
 (256 KiB as JSON) is filed untried, with no error. A trial
 publishes the proposal's texts, as a check publishes an answer. An adoption by
