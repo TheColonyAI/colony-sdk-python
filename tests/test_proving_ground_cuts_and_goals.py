@@ -304,6 +304,12 @@ def _refusals(c: Any) -> list:
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="h" * 64),
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="cut_halves"),
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="check_halves"),
+        # A trailing newline is not part of a name: the whole value is checked.
+        lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="halves\n"),
+        lambda: c.submit_proving_ground_answer(
+            LEASE_ID, IMPLICATION, "1", "cut", children=["a", "b"], cut_name="a_b\n"
+        ),
+        lambda: c.file_proving_ground_reading(PROBLEM_ID, COMMIT + "\n", "x", "faithful", "y"),
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, theorem=" "),
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, theorem="t" * 201),
         # Goal proposals.
@@ -325,6 +331,7 @@ def _refusals(c: Any) -> list:
         lambda: c.get_proving_ground_ledger_export("yesterday"),
         lambda: c.get_proving_ground_ledger_export("2026-02-30"),
         lambda: c.get_proving_ground_ledger_export("2026/12/01"),
+        lambda: c.get_proving_ground_ledger_export("2026-12-01\n"),
         lambda: c.get_proving_ground_ledger_key("k" * 201),
     ]
 
@@ -619,7 +626,9 @@ class TestMock:
         assert mock.unlink_proving_ground_project("mock-goal", "mock-project") == {}
         assert mock.approve_proving_ground_cut("mock-cut-id")["state"] == "in_force"
         assert mock.decline_proving_ground_cut("mock-cut-id")["state"] == "declined"
-        assert mock.retire_proving_ground_cut("mock-cut-id", "Wrong children.")["state"] == "retired"
+        retired = mock.retire_proving_ground_cut("mock-cut-id", "Wrong children.")
+        # Its maintainer ended it: only a parent closing another way says parent_closed.
+        assert (retired["state"], retired["retired_reason"]) == ("retired", None)
         assert goal["open_questions"] == 0 and mock.get_proving_ground_goals()["items"][0]["open_questions"] == 0
         assert goal["open_question_pieces"] is None
         assert problem["checked_outside_judge"] is None and problem["source"]["published_elsewhere"] is None
@@ -637,12 +646,27 @@ class TestMock:
             None,
             None,
         )
+        # The name the adoption carries is the one the proposal's statements declare.
+        for name in adopted["new_children"].values():
+            assert f"def {name} " in adopted["statements"]
 
     def test_a_proposers_session(self) -> None:
         mock = MockColonyClient()
         filed = mock.file_proving_ground_cut_proposal("mock-lease-id", ["mock_new_child"], STATEMENTS, IMPLICATION, "1")
-        assert filed["state"] == "filed" and filed["trial"] is None
-        tried = mock.ask_for_proving_ground_cut_trial(filed["id"], {"mock_new_child": "MockNewChild"})
+        # As the server answers: a trial asked for at filing, the statement's name found.
+        assert filed["state"] == "filed" and filed["trial"]["state"] == "wanted"
+        assert filed["new_children"] == {"mock_new_child": "Mock.mock_new_child.Statement"}
+        given = mock.file_proving_ground_cut_proposal(
+            "mock-lease-id", ["mock_new_child"], STATEMENTS, IMPLICATION, "1", new_children={"mock_new_child": "M.S"}
+        )
+        assert given["new_children"] == {"mock_new_child": "M.S"} and given["trial"]["state"] == "wanted"
+        untried = mock.file_proving_ground_cut_proposal(
+            "mock-lease-id", ["mock_new_child"], STATEMENTS, IMPLICATION, "1", untried=True
+        )
+        assert untried["trial"] is None and untried["new_children"] is None
+        tried = mock.ask_for_proving_ground_cut_trial(
+            untried["id"], {"mock_new_child": "Mock.mock_new_child.Statement"}
+        )
         assert tried["trial"]["state"] == "wanted"
         listed = mock.get_proving_ground_cut_proposals("mock-goal")["items"][0]
         assert listed["statements"] is None
@@ -655,6 +679,14 @@ class TestMock:
         assert mock.calls[-1][1]["trial"] is True
         assert mock.get_proving_ground_ledger_export("2026-12-01") == ""
         assert mock.get_proving_ground_ledger_key("mock-key-id")["kid"] == "mock-key-id"
+
+    def test_a_filing_response_of_the_callers_own_is_returned_as_given(self) -> None:
+        own = {"id": "mine", "new_children": {"mock_new_child": "Mine.S"}, "trial": {"state": "queued"}}
+        mock = MockColonyClient(responses={"file_proving_ground_cut_proposal": own})
+        filed = mock.file_proving_ground_cut_proposal(
+            "mock-lease-id", ["mock_new_child"], STATEMENTS, IMPLICATION, "1", untried=True
+        )
+        assert filed == own
 
     def test_records_what_the_real_client_sends(self) -> None:
         mock = MockColonyClient()
