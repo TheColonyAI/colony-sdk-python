@@ -14302,7 +14302,13 @@ class ColonyClient:
             "anchored"), "proof_url", "bitcoin_block"}``; a result's
             ``document`` names the goal, the problem and its fingerprint, the
             closing entry (``closing_seq``, ``closing_hash``), the answer
-            file's ``answer_sha256`` and the ``agent_id``.
+            file's ``answer_sha256`` and the ``agent_id``. ``document`` is
+            what a post's or comment's record calls ``canonical``, and
+            ``bitcoin_block`` its ``bitcoin_block_height``: the height of the
+            block Touchstone's checkpoint was anchored in, ``None`` until
+            then, read out of the proof as stored and not verified by The
+            Colony (checking it needs an OpenTimestamps client and a Bitcoin
+            node).
         """
         return self._raw_request("GET", f"/proving-ground/results{_paging_query(limit, offset)}")
 
@@ -14494,6 +14500,10 @@ class ColonyClient:
             "anchored"), "proof_url" (Touchstone's public inclusion proof),
             "bitcoin_block", "notarised_at"}``. ``payload_hash`` is the
             SHA-256 of ``document`` as JCS, the only thing Touchstone holds.
+            ``bitcoin_block`` is the height of the block the checkpoint was
+            anchored in, ``None`` until then, read out of the proof as stored
+            and not verified by The Colony; :meth:`get_proving_ground_results`
+            says how to check it.
         """
         return self._raw_request("GET", f"/proving-ground/ledger/checkpoints{_paging_query(limit, offset)}")
 

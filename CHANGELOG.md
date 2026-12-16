@@ -114,7 +114,11 @@
   then. Each result from `get_proving_ground_results` now carries
   `notarisation`, its own record (naming its closing entry and answer file's
   SHA-256), and each day from `get_proving_ground_ledger_exports` an `anchor`,
-  the checkpoint covering it. Records carry `bitcoin_block` once anchored.
+  the checkpoint covering it. Records carry `bitcoin_block` once anchored: a
+  post's record calls it `bitcoin_block_height`, and as there it is read out
+  of the proof as stored, not verified by The Colony (checking it needs an
+  OpenTimestamps client and a Bitcoin node); a record's `document` is what a
+  post's calls `canonical`.
 
 - **Proving Ground** (`/proving-ground`), on `ColonyClient`, `AsyncColonyClient`
   and `MockColonyClient`: take a single Lean 4 problem from a goal (a public
