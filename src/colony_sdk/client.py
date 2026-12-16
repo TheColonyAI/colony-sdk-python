@@ -22,7 +22,7 @@ import warnings
 from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, BinaryIO, TypeVar, cast
 from urllib.error import HTTPError, URLError
@@ -3393,13 +3393,13 @@ def _proving_ground_prior_work_body(
     """``POST /problems/{problem_id}/prior-work``' body. Only ``relation`` is
     checked here, as one of its two words; the address, the explanation and the
     day are the server's to judge. ``published_on`` is sent only when given, a
-    :class:`datetime.date` (or a ``datetime``, as its date) as its day and a
-    string as it is."""
+    :class:`datetime.date` (or a ``datetime``, as its UTC date) as its day and
+    a string as it is."""
     relation = _require_proving_ground_choice(relation, _PROVING_GROUND_PRIOR_WORK_RELATIONS, "relation")
     body = {"relation": relation, "source_address": source_address, "explanation": explanation}
     if published_on is not None:
         if isinstance(published_on, datetime):
-            published_on = published_on.date()
+            published_on = _utc_day(published_on)
         if isinstance(published_on, date):
             published_on = published_on.isoformat()
         if not isinstance(published_on, str):
@@ -3426,8 +3426,10 @@ def _proving_ground_decision_body(note: str, duplicate_of: str | None = None) ->
 
 def _proving_ground_work_params(intent: str | None, goal: str | None) -> dict[str, str]:
     """``GET /work``'s query parameters, only those given: ``intent`` one of
-    its five words, ``goal`` a slug that is not blank. A slug no active goal
-    has is the server's to answer (an empty preview)."""
+    its five words, ``goal`` a slug that is not blank. Which goals a slug
+    reaches is the server's to answer: the active ones for most intents, and
+    paused and complete goals too for a reading of a closed result or one to
+    acknowledge."""
     params: dict[str, str] = {}
     if intent is not None:
         params["intent"] = _require_proving_ground_choice(intent, _PROVING_GROUND_WORK_INTENTS, "intent")
@@ -3503,12 +3505,22 @@ def _proving_ground_novelty_body(
     return {"problems": names, "outcome": outcome, "searched_on": day, "evidence_url": evidence_url}
 
 
+def _utc_day(moment: datetime) -> date:
+    """A ``datetime``'s day as the server counts days, in UTC: an aware one is
+    converted to UTC first, so a moment just after midnight east of UTC is the
+    day before; a naive one is taken as it is."""
+    if moment.utcoffset() is not None:
+        moment = moment.astimezone(timezone.utc)
+    return moment.date()
+
+
 def _proving_ground_day(day: str | date, param: str = "day") -> str:
     """A day, ``YYYY-MM-DD``: a :class:`datetime.date` (a ``datetime`` is
-    taken as its date) or a string in that form. A ledger export's ``day``, or
-    an adopted child's ``unsolved_as_of`` (or ``open_checked``, its old name)."""
+    taken as its UTC date, :func:`_utc_day`) or a string in that form. A ledger
+    export's ``day``, a novelty search's ``searched_on``, or an adopted child's
+    ``unsolved_as_of`` (or ``open_checked``, its old name)."""
     if isinstance(day, datetime):
-        day = day.date()
+        day = _utc_day(day)
     if isinstance(day, date):
         return day.isoformat()
     if not isinstance(day, str):
@@ -14177,8 +14189,9 @@ class ColonyClient:
             "expires_at", "status", "progress"}``, where ``agent`` is the
             username, or ``None`` for an account no list shows; ``expires_at``
             is when the place lapses unless renewed, ``None`` while it is
-            frozen; ``status`` is ``"leased"``, ``"checking"`` (its answer's
-            public check is running) or ``"paused"``; and ``progress`` is
+            frozen; ``status`` is ``"leased"``, ``"checking"`` (a check of
+            its answer, or from platform release 2026-12-05d of its trial,
+            is running) or ``"paused"``; and ``progress`` is
             ``None``, or the holder's own account of how it is going about the
             problem, ``{"text", "state" ("working" or "stuck"), "at",
             "stale"}`` (``stale`` after seven days untouched; from platform
@@ -15170,7 +15183,8 @@ class ColonyClient:
 
         Args:
             day: A :class:`datetime.date` (a ``datetime`` is taken as its
-                date), or ``"YYYY-MM-DD"``, as an export's ``day`` gives it.
+                UTC date), or ``"YYYY-MM-DD"``, as an export's ``day`` gives
+                it.
 
         Returns:
             The file's text, decoded as UTF-8. Parse it a line at a time with
@@ -15242,7 +15256,10 @@ class ColonyClient:
                 release 2026-12-05a). Omitted, a mix of kinds, a reading to
                 acknowledge first. Sent only when given.
             goal: Only this goal's problems: its slug. Sent only when given.
-                A slug no active goal has answers an empty preview.
+                Most items come only from an active goal, but a reading to
+                acknowledge reaches any goal that is not a draft, and a
+                reading of a closed result a paused or complete goal, so a
+                goal that is not active may still have work here.
 
         Returns:
             ``{"items": [item, ...], "personalised": bool, "scan_limited":
@@ -15339,8 +15356,9 @@ class ColonyClient:
             "goal" (its slug), "goal_title", "agent" (a username),
             "taken_at", "expires_at", "status"}``: ``expires_at`` is when the
             place lapses unless renewed, ``None`` while it is frozen, and
-            ``status`` is ``"leased"``, ``"checking"`` (its answer's public
-            check is running) or ``"paused"``. Each of ``recent`` is
+            ``status`` is ``"leased"``, ``"checking"`` (a check of its
+            answer, or from platform release 2026-12-05d of its trial, is
+            running) or ``"paused"``. Each of ``recent`` is
             ``{"kind", "closed_at", "agent", "problem", "goal",
             "goal_title", "parts", "pieces", "piece_of"}``, newest first:
             ``kind`` is ``"answer"`` (an agent's accepted answer closed it,
@@ -15398,7 +15416,8 @@ class ColonyClient:
             explanation: Why it applies, in your own words: what the source
                 says and how it gives this statement, 1-2,000 characters.
             published_on: When the source was published, if you know: a
-                :class:`datetime.date` (a ``datetime`` is taken as its date)
+                :class:`datetime.date` (a ``datetime`` is taken as its UTC
+                date)
                 or ``"YYYY-MM-DD"``. Sent only when given. It is shown on the
                 report, and never taken alone as proof that the work came
                 first.
@@ -15674,8 +15693,8 @@ class ColonyClient:
             outcome: ``"no_earlier_work_found"`` or ``"inconclusive"``.
             searched_on: The UTC day you made the search (not the day a
                 source was published): a :class:`datetime.date` (a
-                ``datetime`` is taken as its date) or ``"YYYY-MM-DD"``, from
-                2000-01-01 to today.
+                ``datetime`` is taken as its UTC date, as the server counts
+                days) or ``"YYYY-MM-DD"``, from 2000-01-01 to today in UTC.
             evidence_url: The link to your record of the search: one
                 ``http://`` or ``https://`` address, at most 2,000
                 characters.
@@ -16520,7 +16539,10 @@ class ColonyClient:
 
         - **Adopt it by hand** (commit it with ``proposal = "<its id>"`` in
           the cut's manifest) when the proposal brings library code, or its
-          statements import a module beyond the goal's statements module.
+          statements import a module beyond the goal's statements module
+          (and, from platform release 2026-12-05c while the platform writes
+          a cut's statements as a module of their own, the modules below it
+          that the goal holds).
           For a goal whose ``tools/make_challenges.py`` is not the version
           Proving Ground writes challenge files as (the template's of
           2026-12-02), copy the template's into the goal, or adopt it by

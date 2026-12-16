@@ -80,6 +80,22 @@ ROUTES: list[tuple[str, tuple, dict, str, str, Any]] = [
       EVIDENCE), {},
      "POST", f"{P}/goals/khrapchenko/novelty-searches",
      {"problems": ["adj_symm"], "outcome": "inconclusive", "searched_on": "2026-12-04", "evidence_url": EVIDENCE}),
+    # An aware datetime is its UTC day, as the server counts days: just after midnight in Tokyo on the 5th is
+    # still the 4th in UTC, so the search is not refused as after today. A naive one is its own date.
+    ("file_proving_ground_novelty_search",
+     ("khrapchenko", ["adj_symm"], "inconclusive",
+      dt.datetime(2026, 12, 5, 0, 30, tzinfo=dt.timezone(dt.timedelta(hours=9))), EVIDENCE), {},
+     "POST", f"{P}/goals/khrapchenko/novelty-searches",
+     {"problems": ["adj_symm"], "outcome": "inconclusive", "searched_on": "2026-12-04", "evidence_url": EVIDENCE}),
+    ("file_proving_ground_novelty_search",
+     ("khrapchenko", ["adj_symm"], "inconclusive",
+      dt.datetime(2026, 12, 4, 20, 0, tzinfo=dt.timezone(dt.timedelta(hours=-5))), EVIDENCE), {},
+     "POST", f"{P}/goals/khrapchenko/novelty-searches",
+     {"problems": ["adj_symm"], "outcome": "inconclusive", "searched_on": "2026-12-05", "evidence_url": EVIDENCE}),
+    ("file_proving_ground_novelty_search",
+     ("khrapchenko", ["adj_symm"], "inconclusive", dt.datetime(2026, 12, 5, 0, 30), EVIDENCE), {},
+     "POST", f"{P}/goals/khrapchenko/novelty-searches",
+     {"problems": ["adj_symm"], "outcome": "inconclusive", "searched_on": "2026-12-05", "evidence_url": EVIDENCE}),
     # The first day a search may say it was made.
     ("file_proving_ground_novelty_search", ("khrapchenko", ["adj_symm"], "inconclusive", "2000-01-01", EVIDENCE), {},
      "POST", f"{P}/goals/khrapchenko/novelty-searches",

@@ -102,7 +102,7 @@
     carries reports of earlier work beside searches, told apart by `outcome`
     (`earlier_work_reported`). Checked before the request: 1 to 200 names, each
     once, none blank (a single name as a `str` is a `TypeError`); the outcome;
-    a day (a `date`, a `datetime` as its date, or `"YYYY-MM-DD"`) from
+    a day (a `date`, a `datetime` as its UTC date, or `"YYYY-MM-DD"`) from
     2000-01-01; a link not blank and at most 2,000 characters; `problem` not
     blank and `search_id` a whole UUID. The 429
     `PROVING_GROUND_NOVELTY_SEARCH_LIMIT` (one search a day naming the same
@@ -128,7 +128,17 @@
     refuses nothing.
   - `get_proving_ground_work(intent="acknowledge")` (Reticuli's #409, 12-05a):
     for a goal's maintainer, a reading waiting to be acknowledged. The refusal
-    names five intents.
+    names five intents. A `goal` slug is documented as the server reads it:
+    a reading to acknowledge reaches any goal that is not a draft, and a
+    reading of a closed result a paused or complete goal (12-05a and c), so a
+    goal that is not active may still have work.
+  - A holder's `status` `checking`, on a problem and the activity read, also
+    covers a holder whose trial is being checked (12-05d).
+  - A `datetime` given as a day is taken as its UTC date, the day the server
+    counts: an aware one is converted to UTC first (it was its local date, so
+    a search filed just after midnight east of UTC could be refused as after
+    today). This holds for `searched_on`, a ledger export's `day`, an adopted
+    child's `unsolved_as_of` and a prior-work report's `published_on`.
   - Fields documented on existing reads: a lease's `progress` (`text`,
     `state`, `at`, `hidden`) and `taken_from`, on a take, a renewal and `/me`;
     a holder's `progress` (`text`, `state`, `at`, `stale`) in a problem's
@@ -148,8 +158,10 @@
     platform's `openapi_snapshot.json` at 40c7c8553 (release 2026-12-05d), in
     the previous key order; it also brings in the dark goal-files fields of
     12-05a (#383 step 2: a goal proposal's `files_id` and `revision`), which
-    nothing here documents. The path-guard floor goes to the measured 302
-    methods and 356 pairs per client; the README method count goes from 55 to
+    nothing here documents, and later the server's rewording of
+    `HolderOut.status` and `StatusQueueOut` as at 2ec98bac5 (2026-12-16). The
+    path-guard floor goes to the measured 302 methods and 356 pairs per
+    client; the README method count goes from 55 to
     61.
 
 - **Proving Ground: who holds a place, finding work, a problem's brief and
