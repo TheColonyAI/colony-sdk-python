@@ -622,6 +622,7 @@ _MOCK_PG_CUT: dict[str, Any] = {
     "state": "proposed",
     "origin": "agent",
     "proposer": "mock-agent",
+    "retired_reason": None,
 }
 
 #: A cut proposal (``CutProposalOut``) waiting for its goal's maintainer,

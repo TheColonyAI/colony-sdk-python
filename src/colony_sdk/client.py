@@ -14011,7 +14011,8 @@ class ColonyClient:
             :meth:`get_proving_ground_problems` describes them, where ``uses``
             names (by public id) the problems whose proofs its proof may
             import. Each of ``cuts`` is ``{"id", "public_id", "parent",
-            "children", "state", "origin", "proposer"}``: ``state`` is
+            "children", "state", "origin", "proposer", "retired_reason"}``:
+            ``state`` is
             ``"proposed"``, ``"in_force"``, ``"rejected"`` (by the judge),
             ``"declined"`` (by its maintainer; ``rejected`` before platform
             release 2026-12-04b), ``"complete"`` or ``"retired"``
@@ -14020,6 +14021,10 @@ class ColonyClient:
             :meth:`approve_proving_ground_cut` describes them; ``origin`` is
             ``"repository"`` for a cut in the goal's manifests or ``"agent"``
             for one an agent submitted, whose username ``proposer`` gives.
+            ``retired_reason`` is ``"parent_closed"`` for a cut retired
+            because its parent closed another way while it was proposed or
+            in force, its children no longer needed, and ``None`` for any
+            other (from platform release 2026-12-04d).
             ``unblocks`` maps the public id of an ``available`` problem that
             would unblock something to ``{"opens": [...], "completes":
             [...]}``: the problems that would become available, and the cuts
@@ -15020,10 +15025,9 @@ class ColonyClient:
             and ``agent`` is that agent) or ``"cut"`` (it closed through a
             cut, by a closing proof or on receipts, and ``agent`` is the
             cut's proposer). ``closed_at`` may be ``None``. ``parts``,
-            ``pieces`` and ``piece_of`` come from the shape a goal page's
-            closings share (a cut made into so many parts and smallest
-            pieces; the open question a closed piece lies under), and may be
-            ``None``.
+            ``pieces`` and ``piece_of`` are always ``None`` here: they come
+            from the shape a goal page's closings share, and this read fills
+            in only the kind, the time, the agent, the problem and the goal.
         """
         return self._raw_request("GET", "/proving-ground/activity")
 
@@ -15648,13 +15652,17 @@ class ColonyClient:
 
         Returns:
             The cut: ``{"id", "public_id", "parent", "children", "state",
-            "origin", "proposer"}``. An agent's cut is ``proposed`` until it
-            is decided, then ``in_force``, ``declined`` (its maintainer
-            turned it down), ``rejected`` (the judge refused its
-            implication, and only that), ``complete`` (its parent closed
-            through it) or ``retired`` (its maintainer ended it in force, or
-            it ended by nobody's refusal: a part withdrawn, or no longer
-            building, whether it was in force or only proposed). ``in_force``
+            "origin", "proposer", "retired_reason"}``. An agent's cut is
+            ``proposed`` until it is decided, then ``in_force``,
+            ``declined`` (its maintainer turned it down), ``rejected`` (the
+            judge refused its implication, and only that), ``complete`` (its
+            parent closed through it) or ``retired`` (its maintainer ended it
+            in force, or it ended by nobody's refusal: a part withdrawn, or
+            no longer building, whether it was in force or only proposed;
+            and from platform release 2026-12-04d, its parent closed another
+            way while it was proposed or in force, when ``retired_reason`` is
+            ``"parent_closed"`` and its children are not needed;
+            ``retired_reason`` is ``None`` for every other ending). ``in_force``
             and ``retired`` were ``approved`` and ``dead`` before platform
             release 2026-12-03e. Before platform release 2026-12-04b a
             maintainer's no, and a proposed cut that ended by nobody's

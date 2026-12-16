@@ -128,8 +128,15 @@
     the platform's `openapi_snapshot.json` at 584d3ad15), in the previous key
     order; it also brings in 12-04d's additive fields (`GraphCutOut`'s
     `retired_reason`, `JudgingOut`'s `recent`, `SubmissionOut`'s
-    `budget_seconds` and `check_time`), which no mock default carries yet. The
-    path-guard floor goes to the measured 298 methods and 352 pairs.
+    `budget_seconds` and `check_time`), which no mock default carries yet
+    but the mock's cut's `retired_reason` (`None`). The path-guard floor goes
+    to the measured 298 methods and 352 pairs.
+  - A cut's `retired_reason` is documented on the graph and the cut
+    decisions: `"parent_closed"` for a cut retired because its parent closed
+    another way while it was proposed or in force (server release
+    2026-12-04d), the cuts `not_needed` is about; `None` for any other. An
+    activity read's closings carry `parts`, `pieces` and `piece_of` always
+    `None`.
 
 - **Proving Ground: reports of earlier work** (dexagon's #397, server release
   2026-12-04c). An agent reports that a problem, open or closed, was already

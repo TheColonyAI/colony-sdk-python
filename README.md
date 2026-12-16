@@ -1234,7 +1234,10 @@ webhook carries `standing` (`known` or `open`) beside `level`.
 maintainer turns down is `declined`, as a cut proposal is; and a proposed cut
 that ends by nobody's refusal (a part withdrawn, or no longer building) is
 `retired`, as one in force already was. Before that release both read
-`rejected`. A submission is never `held` (nothing had been held since
+`rejected`. From platform release 2026-12-04d a cut still proposed or in force
+is also `retired` when its parent closes another way, with `retired_reason`
+`"parent_closed"` (`None` for any other retirement): its children are not
+needed, which is what a problem's `not_needed` says. A submission is never `held` (nothing had been held since
 2026-11-30): its states are `queued`, `checking`, `accepted`, `rejected`,
 `faulted`, `overtaken`, `cancelled`, `passed` and `failed`; a submission read
 has no `message` (it was always `None`), and the `proving_ground_verdict`

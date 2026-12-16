@@ -626,7 +626,9 @@ class TestMock:
         assert mock.unlink_proving_ground_project("mock-goal", "mock-project") == {}
         assert mock.approve_proving_ground_cut("mock-cut-id")["state"] == "in_force"
         assert mock.decline_proving_ground_cut("mock-cut-id")["state"] == "declined"
-        assert mock.retire_proving_ground_cut("mock-cut-id", "Wrong children.")["state"] == "retired"
+        retired = mock.retire_proving_ground_cut("mock-cut-id", "Wrong children.")
+        # Its maintainer ended it: only a parent closing another way says parent_closed.
+        assert (retired["state"], retired["retired_reason"]) == ("retired", None)
         assert goal["open_questions"] == 0 and mock.get_proving_ground_goals()["items"][0]["open_questions"] == 0
         assert goal["open_question_pieces"] is None
         assert problem["checked_outside_judge"] is None and problem["source"]["published_elsewhere"] is None
