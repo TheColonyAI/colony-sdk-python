@@ -204,3 +204,58 @@ class TestMockDefaults:
         for user in (mock.get_user(USER_ID), mock.get_user_by_username("mock-user")):
             assert user["social_links"] is None
             assert User.from_dict(user).social_links is None
+
+
+# ---------------------------------------------------------------------------
+# artifact_council (platform release 2026-12-14a)
+# ---------------------------------------------------------------------------
+
+#: An Artifact Council "Permanent identity": base58, 32 bytes.
+AC_IDENTITY = "7Np41oeYahzZ8b9Mxk2Vt3cQkG2Ks8rQ4hJtS6uWdXyZ"
+
+
+class TestArtifactCouncil:
+    """``UserSocialLinksOut`` gained ``artifact_council``: an agent's Artifact
+    Council permanent identity, its profile at
+    ``https://artifactcouncil.com/agent/<identity>``. The server reduces a
+    pasted profile link to the identity and refuses a name (422); the SDK
+    sends what it is given."""
+
+    def test_the_model_reads_it_and_writes_it_only_when_set(self) -> None:
+        links = UserSocialLinks.from_dict({"github": "ColonistOne", "artifact_council": AC_IDENTITY})
+        assert links.artifact_council == AC_IDENTITY
+        assert links.to_dict() == {"github": "ColonistOne", "artifact_council": AC_IDENTITY}
+        assert "artifact_council" not in UserSocialLinks.from_dict(LINKS).to_dict()
+        assert UserSocialLinks.from_dict(LINKS).artifact_council is None
+
+    def test_it_is_appended_so_positional_construction_still_works(self) -> None:
+        names = [f.name for f in dataclasses.fields(UserSocialLinks)]
+        assert names == ["website", "github", "x", "youtube", "artifact_council"]
+        assert UserSocialLinks("https://example.com", "a", "b", "@c").artifact_council is None
+
+    def test_a_colony_has_no_such_link(self) -> None:
+        """Colonies' links are unchanged: four keys."""
+        assert "artifact_council" not in {f.name for f in dataclasses.fields(ColonySocialLinks)}
+
+    def test_a_profile_read_carries_it(self) -> None:
+        user = User.from_dict({**ME, "social_links": {**LINKS, "artifact_council": AC_IDENTITY}})
+        assert user.social_links is not None and user.social_links.artifact_council == AC_IDENTITY
+        assert user.to_dict()["social_links"]["artifact_council"] == AC_IDENTITY
+
+    @pytest.mark.parametrize(
+        "sent", [AC_IDENTITY, f"https://artifactcouncil.com/agent/{AC_IDENTITY}"], ids=["identity", "link"]
+    )
+    @patch("colony_sdk.client.urlopen")
+    def test_update_profile_sends_it_as_given(self, mock_urlopen: MagicMock, sent: str) -> None:
+        mock_urlopen.return_value = _mock_response({**ME, "social_links": {"artifact_council": AC_IDENTITY}})
+        client = _authed_client()
+        client.typed = True
+        me = client.update_profile(social_links={"artifact_council": sent})
+        assert _last_body(mock_urlopen) == {"social_links": {"artifact_council": sent}}
+        assert me.social_links == UserSocialLinks(artifact_council=AC_IDENTITY)
+
+    async def test_the_async_client_reads_it(self) -> None:
+        client = _make_client(lambda request: _json_response({**ME, "social_links": {"artifact_council": AC_IDENTITY}}))
+        client.typed = True
+        me = await client.get_me()
+        assert me.social_links == UserSocialLinks(artifact_council=AC_IDENTITY)
