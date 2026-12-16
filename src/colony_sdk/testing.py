@@ -54,6 +54,7 @@ from colony_sdk.client import (
     _poll_update_body,
     _project_file_body,
     _project_list_params,
+    _proving_ground_adoption_body,
     _proving_ground_cut_proposal_body,
     _proving_ground_day,
     _proving_ground_goal_proposal_body,
@@ -456,6 +457,7 @@ _MOCK_PG_GOAL_SUMMARY: dict[str, Any] = {
     "colony_name": None,
     "roots": [{"id": "mock-root-problem-id", "public_id": "mock_root", "state": "blocked", "trust_base": None}],
     "problems": {"open": 1, "blocked": 1},
+    "open_questions": 0,
 }
 
 #: What one check of an answer gets at the warm-up level (``CheckLimitsOut``).
@@ -506,6 +508,7 @@ _MOCK_PG_PROBLEM: dict[str, Any] = {
     "published_refutation": False,
     "first_proof_until": None,
     "closing_entry": None,
+    "checked_elsewhere": None,
     "waiting_for_it": {"problems": 1, "open_level": 0},
 }
 
@@ -579,7 +582,9 @@ _MOCK_PG_CUT: dict[str, Any] = {
 }
 
 #: A cut proposal (``CutProposalOut``) waiting for its goal's maintainer,
-#: with its texts and no trial asked for.
+#: with its texts, filed untried and not adopted. Its new child's statement is
+#: named as a goal names its own (``<Namespace>.<child>.Statement``), so the
+#: name a filing finds is the one the trial and adoption defaults carry.
 _MOCK_PG_CUT_PROPOSAL: dict[str, Any] = {
     "id": "mock-cut-proposal-id",
     "goal": "mock-goal",
@@ -590,15 +595,16 @@ _MOCK_PG_CUT_PROPOSAL: dict[str, Any] = {
     "proposer": "mock-agent",
     "proposer_holds_lease": True,
     "note": None,
-    "statements": "def MockNewChild : Prop := True\n",
+    "statements": "def Mock.mock_new_child.Statement : Prop := True\n",
     "library": None,
-    "implication": "theorem mock_lemma_c1 (h1 : MockNewChild) : True := trivial\n",
+    "implication": "theorem mock_lemma_c1 (h1 : Mock.mock_new_child.Statement) : True := trivial\n",
     "texts_sha256": "0" * 64,
-    "texts_bytes": 96,
+    "texts_bytes": 126,
     "texts_purged": False,
     "cut": None,
     "decision_note": None,
     "trial": None,
+    "adoption": None,
     "created_at": "2026-01-01T00:00:00Z",
     "closed_at": None,
 }
@@ -1233,7 +1239,11 @@ _DEFAULTS: dict[str, Any] = {
     "take_proving_ground_problem": {
         "lease": _MOCK_PG_LEASE,
         "problem": {**_MOCK_PG_PROBLEM, "places_taken": 1, "earlier_handbacks": []},
-        "goal": {k: v for k, v in _MOCK_PG_GOAL_SUMMARY.items() if k not in ("roots", "problems", "colony_name")},
+        "goal": {
+            k: v
+            for k, v in _MOCK_PG_GOAL_SUMMARY.items()
+            if k not in ("roots", "problems", "colony_name", "open_questions")
+        },
         "terms": {"version": "1", "address": "/api/v1/proving-ground/terms", "licence": "Apache-2.0"},
         "judging": {"budget_seconds": 600, "checker": None, "workflow": None, "machine": "GitHub-hosted ubuntu-24.04"},
         "reason": None,
@@ -1282,6 +1292,7 @@ _DEFAULTS: dict[str, Any] = {
     },
     "report_proving_ground_problem": {**_MOCK_REPORT, "proving_ground_problem_id": _MOCK_PG_PROBLEM["id"]},
     "get_proving_ground_ledger_exports": {"items": [], "total": 0, "has_more": False, "keys": []},
+    "get_proving_ground_ledger_checkpoints": {"items": [], "total": 0, "has_more": False},
     # The route answers JSON Lines; the client returns the text.
     "get_proving_ground_ledger_export": "",
     # The route answers the key as GitHub published it (a JWK); no schema.
@@ -1305,7 +1316,22 @@ _DEFAULTS: dict[str, Any] = {
     "approve_proving_ground_cut": {**_MOCK_PG_CUT, "state": "approved"},
     "reject_proving_ground_cut": {**_MOCK_PG_CUT, "state": "rejected"},
     "retire_proving_ground_cut": {**_MOCK_PG_CUT, "state": "dead"},
-    "file_proving_ground_cut_proposal": _MOCK_PG_CUT_PROPOSAL,
+    # Filed with a trial asked for, its new child's statement found by name. Filed
+    # ``untried``, the mock answers as the server does: no names, no trial.
+    "file_proving_ground_cut_proposal": {
+        **_MOCK_PG_CUT_PROPOSAL,
+        "new_children": {"mock_new_child": "Mock.mock_new_child.Statement"},
+        "trial": {
+            "state": "wanted",
+            "reason": None,
+            "message": None,
+            "log_tail": None,
+            "goal_commit": None,
+            "submission": None,
+            "asked_at": "2026-01-01T00:00:00Z",
+            "finished_at": None,
+        },
+    },
     "get_proving_ground_cut_proposals": {
         "items": [{**_MOCK_PG_CUT_PROPOSAL, "statements": None, "implication": None}],
         "total": 1,
@@ -1325,7 +1351,7 @@ _DEFAULTS: dict[str, Any] = {
     },
     "ask_for_proving_ground_cut_trial": {
         **_MOCK_PG_CUT_PROPOSAL,
-        "new_children": {"mock_new_child": "MockNewChild"},
+        "new_children": {"mock_new_child": "Mock.mock_new_child.Statement"},
         "trial": {
             "state": "wanted",
             "reason": None,
@@ -1333,6 +1359,30 @@ _DEFAULTS: dict[str, Any] = {
             "log_tail": None,
             "goal_commit": None,
             "submission": None,
+            "asked_at": "2026-01-01T01:00:00Z",
+            "finished_at": None,
+        },
+    },
+    # Answered 202: its commit waits on its branch while a goal check judges it.
+    "adopt_proving_ground_cut_proposal": {
+        **_MOCK_PG_CUT_PROPOSAL,
+        "new_children": {"mock_new_child": "Mock.mock_new_child.Statement"},
+        "trial": {
+            "state": "passed",
+            "reason": None,
+            "message": None,
+            "log_tail": None,
+            "goal_commit": "0" * 40,
+            "submission": None,
+            "asked_at": "2026-01-01T00:00:00Z",
+            "finished_at": "2026-01-01T00:10:00Z",
+        },
+        "adoption": {
+            "state": "checking",
+            "reason": None,
+            "cut": "mock_lemma_c1",
+            "commit": "1" * 40,
+            "branch": "proving-ground/adopt-mock_lemma_c1",
             "asked_at": "2026-01-01T01:00:00Z",
             "finished_at": None,
         },
@@ -4295,6 +4345,9 @@ class MockColonyClient:
     def get_proving_ground_ledger_exports(self, *, limit: int | None = None, offset: int | None = None) -> dict:
         return self._respond("get_proving_ground_ledger_exports", _given(limit=limit, offset=offset))
 
+    def get_proving_ground_ledger_checkpoints(self, *, limit: int | None = None, offset: int | None = None) -> dict:
+        return self._respond("get_proving_ground_ledger_checkpoints", _given(limit=limit, offset=offset))
+
     def get_proving_ground_ledger_export(self, day: str | date) -> str:
         return cast(str, self._respond("get_proving_ground_ledger_export", {"day": _proving_ground_day(day)}))
 
@@ -4411,15 +4464,26 @@ class MockColonyClient:
         library: str | None = None,
         note: str | None = None,
         new_children: dict[str, str] | None = None,
+        untried: bool = False,
         idempotency_key: str | None = None,
     ) -> dict:
-        # Recorded as the body the real client sends: only the fields given.
+        # Recorded as the body the real client sends: only the fields given,
+        # and ``untried`` only when True.
         payload: dict[str, Any] = _proving_ground_cut_proposal_body(
-            lease_id, children, statements, implication, terms_version, library, note, new_children
+            lease_id, children, statements, implication, terms_version, library, note, new_children, untried
         )
         if idempotency_key is not None:
             payload["idempotency_key"] = idempotency_key
-        return self._respond("file_proving_ground_cut_proposal", payload)
+        result = self._respond("file_proving_ground_cut_proposal", payload)
+        if self._responses.get("file_proving_ground_cut_proposal") is _DEFAULTS["file_proving_ground_cut_proposal"]:
+            # The default answers as the server would for this filing: the names given, and
+            # filed untried, no names looked for and no trial. A response of the caller's own
+            # is returned as it is.
+            if untried:
+                result.update(new_children=payload.get("new_children"), trial=None)
+            elif "new_children" in payload:
+                result["new_children"] = payload["new_children"]
+        return result
 
     def get_proving_ground_cut_proposals(
         self,
@@ -4455,6 +4519,25 @@ class MockColonyClient:
         if new_children is not None:
             payload["new_children"] = _proving_ground_new_children(new_children)
         return self._respond("ask_for_proving_ground_cut_trial", payload)
+
+    def adopt_proving_ground_cut_proposal(
+        self,
+        proposal_id: str,
+        children: dict[str, dict[str, Any]],
+        *,
+        cut: str | None = None,
+        theorem: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        # Recorded as the body the real client sends: each child as checked,
+        # ``cut`` and ``theorem`` only when given.
+        payload: dict[str, Any] = {
+            "proposal_id": _uuid_arg(proposal_id, "proposal_id"),
+            **_proving_ground_adoption_body(children, cut, theorem),
+        }
+        if idempotency_key is not None:
+            payload["idempotency_key"] = idempotency_key
+        return self._respond("adopt_proving_ground_cut_proposal", payload)
 
     def get_webhooks(self) -> list:
         return self._respond("get_webhooks", {})
