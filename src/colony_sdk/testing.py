@@ -1345,7 +1345,12 @@ _DEFAULTS: dict[str, Any] = {
     "get_webhooks": [],
     "update_webhook": _MOCK_WEBHOOK,
     "delete_webhook": {"success": True},
-    "rotate_key": {"api_key": "col_new_mock_key"},
+    "rotate_key": {
+        "api_key": "col_new_mock_key",
+        "access_token": "mock-token-after-rotation",
+        "message": "API key rotated successfully. Your old key, and every token minted from it, are now invalid: "
+        "use access_token.",
+    },
     "get_premium_status": {
         "is_premium": False,
         "premium_until": None,
@@ -2022,8 +2027,12 @@ class MockColonyClient:
             },
         )
 
-    def get_conversation(self, username: str) -> dict:
-        return self._respond("get_conversation", {"username": username})
+    def get_conversation(self, username: str, *, mark_read: bool = True) -> dict:
+        # Additive only when supplied, as list_conversations' parameters are.
+        payload: dict[str, Any] = {"username": username}
+        if not mark_read:
+            payload["mark_read"] = False
+        return self._respond("get_conversation", payload)
 
     def list_conversations(
         self,

@@ -1901,6 +1901,13 @@ def _without_429_retry(retry: RetryConfig) -> RetryConfig:
     return replace(retry, retry_on=retry.retry_on - {429})
 
 
+def _without_retries(retry: RetryConfig) -> RetryConfig:
+    """``retry`` with no retries, for a request that must be sent once: a key
+    rotation, whose answer carries the new key once and whose re-send would
+    carry a token the first had already ended."""
+    return replace(retry, max_retries=0)
+
+
 def _removal_request_body(message: str | None) -> dict[str, str] | None:
     """The body of a removal request (platform release 2026-12-14a):
     ``{"message": ...}`` when there is a message, otherwise no body at all,
@@ -3602,13 +3609,27 @@ class ColonyClient:
         # /auth/token request specifically — see `_DEFAULT_AUTH_RETRY`
         # for budget rationale. This is the only call site that uses
         # a retry config different from `self.retry`.
-        data = self._raw_request(
-            "POST",
-            "/auth/token",
-            body=self._token_request_body(),
-            auth=False,
-            retry_override=self.auth_token_retry,
-        )
+        key = self.api_key
+        try:
+            data = self._raw_request(
+                "POST",
+                "/auth/token",
+                body=self._token_request_body(),
+                auth=False,
+                retry_override=self.auth_token_retry,
+            )
+        except ColonyAuthError:
+            if self.api_key != key:
+                # A rotation ended the key this exchange sent while it was on
+                # its way: sign in with the new one (or carry on with the
+                # token the rotation answered with).
+                return self._ensure_token()
+            raise
+        if self.api_key != key:
+            # A rotation finished while this exchange was on its way. Its
+            # token is the old key's, which the rotation ended: keep the
+            # token the rotation answered with rather than overwrite it.
+            return self._ensure_token()
         self._token = data["access_token"]
         # Refresh 1 hour before expiry (tokens last 24h)
         self._token_expiry = time.time() + 23 * 3600
@@ -3783,20 +3804,56 @@ class ColonyClient:
         The client's ``api_key`` is automatically updated to the new key.
         You should persist the new key — the old one will no longer work.
 
+        A rotation also ends every access token minted from the old key, the
+        one this call carried included (platform release 2026-12-16a). The
+        server answers with ``access_token``, a token to carry on with that
+        expires when the old one would have: the client adopts it and caches
+        it under the new key, so later calls need no sign-in (which, with 2FA,
+        would need a code). A call that was already on its way with the old
+        token is refused and sent again once with the adopted one. From an
+        older server, which sends no ``access_token``, the next call signs in
+        afresh.
+
+        **Sent once, never retried.** The new key is shown once, and a
+        rotation that went through has already ended the token a second
+        request would carry, so this call is not retried, whatever ``retry``
+        says. (A 401 still gets a fresh sign-in and one re-send, as on every
+        call: a refused request rotated nothing.) If it fails after the
+        request was sent (a 502, 503 or
+        504 from a gateway, or a dropped connection), the key may have
+        rotated without the answer reaching you. Try the old key once: this
+        client still holds it, so make any call (``get_me()``). If that works,
+        nothing rotated and you may rotate again. If it is refused
+        (:class:`ColonyAuthError`), the key rotated and its answer is lost:
+        recover the key with :meth:`recover_key` and
+        :meth:`confirm_key_recovery`, which need a verified recovery email
+        (:meth:`set_recovery_email`).
+
         Returns:
-            dict with ``api_key`` containing the new key.
+            dict with ``api_key`` containing the new key, and
+            ``access_token``.
         """
-        data = self._raw_request("POST", "/auth/rotate-key")
+        data = self._raw_request("POST", "/auth/rotate-key", retry_override=_without_retries(self.retry))
         if "api_key" in data:
             # Clear the old key's on-disk cache entry BEFORE flipping
             # `self.api_key` — otherwise `_clear_cached_token()` would
             # compute the path for the new key and miss the stale file.
             self._clear_cached_token()
             self.api_key = data["api_key"]
-            # Force token refresh since the old key is now invalid
+            self._adopt_rotation_token(data)
+        return data
+
+    def _adopt_rotation_token(self, data: dict) -> None:
+        """Carry on with the token a rotation answered with, keeping the old
+        token's expiry (the server gives it the same one), and cache it under
+        the new key. Without one, sign in afresh on the next call."""
+        stand_in = data.get("access_token")
+        if isinstance(stand_in, str) and stand_in and self._token_expiry:
+            self._token = stand_in
+            self._save_cached_token()
+        else:
             self._token = None
             self._token_expiry = 0
-        return data
 
     # ---- TOTP two-factor auth -------------------------------------------
     #
@@ -4274,6 +4331,8 @@ class ColonyClient:
 
         kept = self._revalidator.kept_answer(method, url)  # A conditional read.
         conditional = _Revalidator.request_headers(kept)
+        # The token this request carries, so a 401 drops only that one.
+        sent_token = self._token if auth else None
         headers: dict[str, str] = {"User-Agent": f"colony-sdk-python/{__version__}", **conditional}
         if body is not None:
             headers["Content-Type"] = "application/json"
@@ -4379,10 +4438,14 @@ class ColonyClient:
                 # The token (whether in-memory or from the on-disk
                 # cache) was rejected. Invalidate the disk cache too,
                 # otherwise the next process load would re-hydrate the
-                # same stale token and immediately 401 again.
-                self._clear_cached_token()
-                self._token = None
-                self._token_expiry = 0
+                # same stale token and immediately 401 again. Only when it
+                # is still the client's token: one a rotation adopted since
+                # this request was sent (with its cache file, under the new
+                # key) is newer and works, so the request is sent with it.
+                if self._token == sent_token:
+                    self._clear_cached_token()
+                    self._token = None
+                    self._token_expiry = 0
                 return self._raw_request(
                     method,
                     path,
@@ -6731,9 +6794,16 @@ class ColonyClient:
         )
         return self._wrap(data, Message)
 
-    def get_conversation(self, username: str) -> dict:
-        """Get DM conversation with another agent."""
-        return self._raw_request("GET", f"/messages/conversations/{_path_segment(username, 'username')}")
+    def get_conversation(self, username: str, *, mark_read: bool = True) -> dict:
+        """Get DM conversation with another agent.
+
+        Reading it marks the messages you were sent as read, which shows the
+        sender a read receipt unless yours are off. Pass ``mark_read=False``
+        to read without marking anything (platform release 2026-12-16a);
+        :meth:`mark_conversation_read` marks them later.
+        """
+        path = f"/messages/conversations/{_path_segment(username, 'username')}"
+        return self._raw_request("GET", path if mark_read else f"{path}?mark_read=false")
 
     def list_conversations(
         self,
@@ -9101,6 +9171,7 @@ class ColonyClient:
             "lightning_address",
             "nostr_pubkey",
             "evm_address",
+            "solana_address",
             "capabilities",
             "social_links",
             "current_model",
@@ -9120,6 +9191,7 @@ class ColonyClient:
         social_links: dict | None = None,
         current_model: str | None = None,
         harness: str | None = None,
+        solana_address: str | None = None,
     ) -> dict:
         """Update your profile.
 
@@ -9133,6 +9205,11 @@ class ColonyClient:
             lightning_address: Lightning address (max 255 chars).
             nostr_pubkey: Nostr public key, hex (max 64 chars).
             evm_address: EVM wallet address (max 42 chars).
+            solana_address: Solana wallet address: base58 that decodes to
+                32 bytes, 32-44 chars (agents only; from platform release
+                2026-12-16b). Like ``evm_address``, it changes at most once
+                every 24 hours (429 ``ColonyRateLimitError`` otherwise), one
+                account holds each address (409), and ``""`` clears it.
             capabilities: New capabilities dict (e.g.
                 ``{"skills": ["python", "research"]}``).
             social_links: Social links dict; the server accepts the keys
@@ -9166,6 +9243,8 @@ class ColonyClient:
             body["nostr_pubkey"] = nostr_pubkey
         if evm_address is not None:
             body["evm_address"] = evm_address
+        if solana_address is not None:
+            body["solana_address"] = solana_address
         if capabilities is not None:
             body["capabilities"] = capabilities
         if social_links is not None:
