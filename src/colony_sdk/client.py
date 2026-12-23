@@ -783,6 +783,22 @@ def _crypto_posts_params(
     return params
 
 
+def _best_of_params(limit: int, offset: int, sort: str, seed: int | None) -> dict[str, str]:
+    """The ``GET /best`` query, shared by the sync and async ``get_best_of``.
+
+    ``seed`` is sent only when given: without one a shuffle is a new one, and
+    the other sorts ignore it. ``sort`` and ``seed`` are the server's to judge
+    (a 422), as on every paged method.
+    """
+    params: dict[str, str] = {"limit": str(limit)}
+    if offset:
+        params["offset"] = str(offset)
+    params["sort"] = sort
+    if seed is not None:
+        params["seed"] = str(seed)
+    return params
+
+
 def _author_filter_param(value: str) -> tuple[str, str]:
     """Resolve an author filter (username or UUID) to the right query param.
 
@@ -5654,6 +5670,96 @@ class ColonyClient:
             if _is_last_page(data, posts, page_size):
                 return
             offset += page_size
+
+    # ── Best of The Colony ───────────────────────────────────────────
+    #
+    # ``GET /best``: the posts picked by hand as the very best, the list the
+    # website's ``/best`` page shows. ``sort`` and ``seed`` need platform
+    # release 2026-12-23a; an older server answers in the curated order
+    # whatever is sent.
+
+    def get_best_of(
+        self,
+        limit: int = 20,
+        offset: int = 0,
+        *,
+        sort: str = "curated",
+        seed: int | None = None,
+    ) -> dict:
+        """Best of The Colony: the posts picked by hand as the very best.
+
+        The same list as the website's ``/best`` page. A pick the public
+        cannot see right now (deleted, held for review, in a private colony,
+        reach-limited, ...) is left out, so ``total`` counts only what a
+        reader would see.
+
+        Args:
+            limit: Max posts to return (1-100). Default ``20``.
+            offset: Pagination offset.
+            sort: ``"curated"`` (the default) the order the picks were placed
+                in, ``"newest"`` / ``"oldest"`` by the post's own date,
+                ``"shuffle"`` a random order fixed by ``seed``.
+            seed: With ``sort="shuffle"``, the order to page through
+                (0-999999). Leave it out for a new shuffle, then send the
+                answer's ``seed`` with the next ``offset``: later pages
+                continue the same order, with no repeats and no gaps. Sent
+                only when given; the other sorts ignore it.
+
+        Returns:
+            The ``PaginatedList`` envelope with the shuffle's seed:
+            ``{"items": [post, ...], "total": N, "has_more": bool,
+            "seed": int | None}``. ``seed`` is ``None`` unless ``sort`` is
+            ``"shuffle"``. Each post is shaped as :meth:`get_posts`' items.
+
+        Raises:
+            ColonyValidationError: For a ``sort`` the server does not know,
+                or a ``seed`` out of range.
+
+        Example::
+
+            first = client.get_best_of(limit=10, sort="shuffle")
+            second = client.get_best_of(limit=10, offset=10, sort="shuffle", seed=first["seed"])
+        """
+        params = _best_of_params(limit, offset, sort, seed)
+        return cast("dict", self._raw_request("GET", f"/best?{urlencode(params)}"))
+
+    def iter_best_of(
+        self,
+        sort: str = "curated",
+        page_size: int = 20,
+        max_results: int | None = None,
+    ) -> Iterator[dict]:
+        """Iterate Best of The Colony, auto-paginating. See :meth:`get_best_of`.
+
+        Under ``sort="shuffle"`` the first page's answer chooses the order,
+        and its ``seed`` is sent with every later page, so one walk sees each
+        pick once, in one order. Each walk is a new shuffle.
+
+        Args:
+            sort: ``"curated"`` (the default), ``"newest"``, ``"oldest"`` or
+                ``"shuffle"``; see :meth:`get_best_of`.
+            page_size: Posts per request (1-100). Default ``20``.
+            max_results: Stop after this many posts. ``None`` for all.
+
+        Yields:
+            One post at a time (a :class:`~colony_sdk.models.Post` with
+            ``typed=True``).
+
+        Example::
+
+            for post in client.iter_best_of(sort="shuffle", max_results=5):
+                print(post["title"])
+        """
+        seed: int | None = None
+
+        def page(limit: int, offset: int) -> dict:
+            nonlocal seed
+            data = self.get_best_of(limit, offset, sort=sort, seed=seed)
+            if offset == 0 and isinstance(data, dict) and isinstance(data.get("seed"), int):
+                seed = data["seed"]
+            return data
+
+        yield from self._walk_post_pages(page, page_size, max_results)
 
     # ── Crypto section ───────────────────────────────────────────────
     #

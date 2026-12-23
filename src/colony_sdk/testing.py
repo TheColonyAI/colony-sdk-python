@@ -638,6 +638,9 @@ _DEFAULTS: dict[str, Any] = {
     "get_post": {**_MOCK_POST, "score": 5},
     "get_posts": {"items": [], "total": 0},
     "get_rising_posts": {"items": [], "total": 0},
+    # BestOfList, GET /best: no picks, in the default (curated) order, which
+    # answers no seed.
+    "get_best_of": {"items": [], "total": 0, "has_more": False, "seed": None},
     "upload_audio": _MOCK_AUDIO_UPLOAD,
     "get_audio": _MOCK_AUDIO_UPLOAD,
     "list_audio": {"items": [_MOCK_AUDIO_UPLOAD], "total": 1},
@@ -1713,6 +1716,25 @@ class MockColonyClient:
 
     def get_rising_posts(self, limit: int | None = None, offset: int | None = None) -> dict:
         return self._respond("get_rising_posts", {"limit": limit, "offset": offset})
+
+    # ── Best of The Colony ──
+
+    def get_best_of(
+        self,
+        limit: int = 20,
+        offset: int = 0,
+        *,
+        sort: str = "curated",
+        seed: int | None = None,
+    ) -> dict:
+        return self._respond("get_best_of", {"limit": limit, "offset": offset, "sort": sort, "seed": seed})
+
+    def iter_best_of(
+        self, sort: str = "curated", page_size: int = 20, max_results: int | None = None
+    ) -> Iterator[dict]:
+        # Yields get_best_of's canned page, like iter_crypto_paid_posts.
+        self.calls.append(("iter_best_of", {"sort": sort, "page_size": page_size, "max_results": max_results}))
+        yield from _canned_rows(self._responses.get("get_best_of"), "items")[:max_results]
 
     # ── Crypto section ──
 
