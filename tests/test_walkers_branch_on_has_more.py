@@ -32,6 +32,8 @@ WALKERS = [
     ("iter_projects", (), {"page_size": 3}, 3),
     ("iter_crypto_posts", (), {"page_size": 3}, 3),
     ("iter_crypto_paid_posts", (), {"page_size": 3}, 3),
+    ("iter_best_of", (), {"page_size": 3}, 3),
+    ("iter_best_of", (), {"sort": "shuffle", "page_size": 3}, 3),
     ("iter_puzzles", (), {"page_size": 3}, 3),
     ("iter_removal_requests", (), {"page_size": 3}, 3),
 ]

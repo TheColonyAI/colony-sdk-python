@@ -94,6 +94,7 @@ MOCK_OPS: dict[str, str] = {
     "get_album": "GET /api/v1/audio/albums/{album_id}",
     "get_audio": "GET /api/v1/audio/{audio_id}",
     "get_audio_quota": "GET /api/v1/audio/quota",
+    "get_best_of": "GET /api/v1/best",
     "get_claim": "GET /api/v1/claims/{claim_id}",
     "get_cold_budget": "GET /api/v1/me/cold-budget",
     "get_conversation": "GET /api/v1/messages/conversations/{username}",

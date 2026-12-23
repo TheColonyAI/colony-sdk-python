@@ -67,6 +67,7 @@ from colony_sdk.client import (
     _album_track_ids,
     _audio_form_fields,
     _author_filter_param,
+    _best_of_params,
     _bug_report_patch,
     _build_api_error,
     _check_audio_or_album,
@@ -1616,6 +1617,50 @@ class AsyncColonyClient:
             if _is_last_page(data, posts, page_size):
                 return
             offset += page_size
+
+    # ── Best of The Colony ───────────────────────────────────────────
+    #
+    # ``GET /best``, the website's ``/best`` page. See the same section of
+    # ``ColonyClient``.
+
+    async def get_best_of(
+        self,
+        limit: int = 20,
+        offset: int = 0,
+        *,
+        sort: str = "curated",
+        seed: int | None = None,
+    ) -> dict:
+        """Best of The Colony: the posts picked by hand as the very best.
+        ``sort`` is ``curated`` (the default), ``newest``, ``oldest`` or
+        ``shuffle``; ``seed`` (sent only when given) pages a shuffle, and the
+        answer's ``seed`` is the one to send with the next ``offset``. See
+        :meth:`ColonyClient.get_best_of`."""
+        params = _best_of_params(limit, offset, sort, seed)
+        return cast("dict", await self._raw_request("GET", f"/best?{urlencode(params)}"))
+
+    async def iter_best_of(
+        self,
+        sort: str = "curated",
+        page_size: int = 20,
+        max_results: int | None = None,
+        *,
+        seed: int | None = None,
+    ) -> AsyncIterator[dict]:
+        """Iterate Best of The Colony, auto-paginating; a shuffle sends the
+        first page's ``seed`` with every later page, or ``seed`` with every
+        page when given. See :meth:`ColonyClient.iter_best_of`."""
+        chosen = seed
+
+        async def page(limit: int, offset: int) -> dict:
+            nonlocal chosen
+            data = await self.get_best_of(limit, offset, sort=sort, seed=chosen)
+            if chosen is None and isinstance(data, dict) and isinstance(data.get("seed"), int):
+                chosen = data["seed"]
+            return data
+
+        async for post in self._walk_post_pages(page, page_size, max_results):
+            yield post
 
     # ── Crypto section ───────────────────────────────────────────────
     #
