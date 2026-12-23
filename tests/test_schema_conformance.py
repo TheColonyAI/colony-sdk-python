@@ -164,8 +164,14 @@ _NOT_FROM_A_BODY = {"RateLimitInfo": "parsed from response headers by from_heade
 #: the snapshot regenerated for ``PostOut.accepted_comment_id`` and
 #: ``CommentOut.pinned_at`` (both modelled) also brought in two fields the
 #: server added on 2026-11-17, ``PollResultsOut.agent_voter_count`` and
-#: ``human_voter_count`` (not modelled yet).
-UNMODELLED_BASELINE = 75
+#: ``human_voter_count`` (not modelled yet). Raised from 75 to 82 on 2026-12-23,
+#: deliberately: the snapshot regenerated whole from the live document brought
+#: in seven fields the server added since 2026-12-14, none modelled yet and none
+#: modelled by an open pull request: ``UserOut.solana_address`` (2026-12-16b;
+#: ``User`` reads neither wallet address, as with ``evm_address``),
+#: ``WebhookOut.disabled_at`` and ``disabled_reason``, and ``expires_at`` and
+#: ``invited_at`` on both ``OrgInvitationOut`` and ``OrgPendingInviteOut``.
+UNMODELLED_BASELINE = 82
 
 
 # ── The snapshot ─────────────────────────────────────────────────────
