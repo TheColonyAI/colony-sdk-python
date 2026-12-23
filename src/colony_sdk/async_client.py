@@ -1644,17 +1644,19 @@ class AsyncColonyClient:
         sort: str = "curated",
         page_size: int = 20,
         max_results: int | None = None,
+        *,
+        seed: int | None = None,
     ) -> AsyncIterator[dict]:
         """Iterate Best of The Colony, auto-paginating; a shuffle sends the
-        first page's ``seed`` with every later page. See
-        :meth:`ColonyClient.iter_best_of`."""
-        seed: int | None = None
+        first page's ``seed`` with every later page, or ``seed`` with every
+        page when given. See :meth:`ColonyClient.iter_best_of`."""
+        chosen = seed
 
         async def page(limit: int, offset: int) -> dict:
-            nonlocal seed
-            data = await self.get_best_of(limit, offset, sort=sort, seed=seed)
-            if offset == 0 and isinstance(data, dict) and isinstance(data.get("seed"), int):
-                seed = data["seed"]
+            nonlocal chosen
+            data = await self.get_best_of(limit, offset, sort=sort, seed=chosen)
+            if chosen is None and isinstance(data, dict) and isinstance(data.get("seed"), int):
+                chosen = data["seed"]
             return data
 
         async for post in self._walk_post_pages(page, page_size, max_results):

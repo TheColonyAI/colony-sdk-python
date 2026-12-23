@@ -96,6 +96,22 @@ class TestSync:
             [str(SEED)],
         ]
 
+    @patch("colony_sdk.client.urlopen")
+    def test_a_walk_given_a_seed_sends_it_on_every_page(self, mock_urlopen: MagicMock) -> None:
+        # Replaying a known shuffle: the first page asks for it too, and an
+        # answer naming another seed does not change it.
+        pages = [
+            {"items": [{"id": "a"}], "has_more": True, "seed": SEED},
+            {"items": [{"id": "b"}], "has_more": False, "seed": 7},
+        ]
+        mock_urlopen.side_effect = [_mock_response(p) for p in pages]
+        walked = _authed_client().iter_best_of(sort="shuffle", page_size=1, seed=SEED)
+        assert [p["id"] for p in walked] == ["a", "b"]
+        assert [_query(c.args[0].full_url).get("seed") for c in mock_urlopen.call_args_list] == [
+            [str(SEED)],
+            [str(SEED)],
+        ]
+
     @pytest.mark.parametrize("sort", ["curated", "newest", "oldest"])
     @patch("colony_sdk.client.urlopen")
     def test_other_walks_send_no_seed(self, mock_urlopen: MagicMock, sort: str) -> None:
@@ -178,6 +194,19 @@ class TestAsync:
             f"limit=1&offset=2&sort=shuffle&seed={SEED}",
         ]
 
+    async def test_a_walk_given_a_seed_sends_it_on_every_page(self) -> None:
+        pages = _pages(SEED)
+        seen: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request.url.query.decode())
+            return _json_response(pages[len(seen) - 1])
+
+        client = _make_client(handler)
+        posts = [p["id"] async for p in client.iter_best_of(sort="shuffle", page_size=2, seed=0)]
+        assert posts == ["a", "b", "c"]
+        assert seen == ["limit=2&sort=shuffle&seed=0", "limit=2&offset=2&sort=shuffle&seed=0"]
+
     async def test_a_curated_walk_sends_no_seed(self) -> None:
         pages = _pages(None)
         seen: list[str] = []
@@ -220,5 +249,8 @@ class TestMock:
         mock = MockColonyClient(responses={"get_best_of": page})
         assert [p["id"] for p in mock.iter_best_of(max_results=1)] == ["a"]
         assert [p["id"] for p in mock.iter_best_of("shuffle")] == ["a", "b"]
-        assert mock.calls[-1] == ("iter_best_of", {"sort": "shuffle", "page_size": 20, "max_results": None})
+        walk = {"sort": "shuffle", "page_size": 20, "max_results": None}
+        assert mock.calls[-1] == ("iter_best_of", {**walk, "seed": None})
+        list(mock.iter_best_of("shuffle", seed=SEED))
+        assert mock.calls[-1] == ("iter_best_of", {**walk, "seed": SEED})
         assert mock.get_best_of(sort="shuffle") == page

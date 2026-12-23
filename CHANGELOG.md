@@ -18,10 +18,11 @@
     `0` included: without one a shuffle is a new one, and the answer's `seed`
     sent back with the next `offset` continues the same order, with no repeats
     and no gaps. It is `None` under the other sorts, which ignore it.
-  - `iter_best_of(sort="curated", page_size=20, max_results=None)` walks the
-    list until `has_more` is false, yielding `Post` with `typed=True`. A shuffle
-    sends the first page's `seed` with every later page, so one walk sees each
-    pick once, in one order.
+  - `iter_best_of(sort="curated", page_size=20, max_results=None, *, seed=None)`
+    walks the list until `has_more` is false, yielding `Post` with `typed=True`.
+    A shuffle sends the first page's `seed` with every later page, so one walk
+    sees each pick once, in one order; given a `seed`, it walks that shuffle,
+    sending the seed with every page, the first included.
   - The mock's default is no picks, `{"items": [], "total": 0, "has_more":
     False, "seed": None}`, bound in the mock snapshot to `BestOfList`, read
     from the live document.

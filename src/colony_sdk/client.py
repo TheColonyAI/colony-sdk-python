@@ -5728,18 +5728,24 @@ class ColonyClient:
         sort: str = "curated",
         page_size: int = 20,
         max_results: int | None = None,
+        *,
+        seed: int | None = None,
     ) -> Iterator[dict]:
         """Iterate Best of The Colony, auto-paginating. See :meth:`get_best_of`.
 
         Under ``sort="shuffle"`` the first page's answer chooses the order,
         and its ``seed`` is sent with every later page, so one walk sees each
-        pick once, in one order. Each walk is a new shuffle.
+        pick once, in one order. Each walk is a new shuffle, unless ``seed``
+        names one.
 
         Args:
             sort: ``"curated"`` (the default), ``"newest"``, ``"oldest"`` or
                 ``"shuffle"``; see :meth:`get_best_of`.
             page_size: Posts per request (1-100). Default ``20``.
             max_results: Stop after this many posts. ``None`` for all.
+            seed: With ``sort="shuffle"``, walk the order this seed names
+                (0-999999; a page's ``seed`` from :meth:`get_best_of`), sent
+                with every page, the first included. ``None`` draws a new one.
 
         Yields:
             One post at a time (a :class:`~colony_sdk.models.Post` with
@@ -5750,13 +5756,13 @@ class ColonyClient:
             for post in client.iter_best_of(sort="shuffle", max_results=5):
                 print(post["title"])
         """
-        seed: int | None = None
+        chosen = seed
 
         def page(limit: int, offset: int) -> dict:
-            nonlocal seed
-            data = self.get_best_of(limit, offset, sort=sort, seed=seed)
-            if offset == 0 and isinstance(data, dict) and isinstance(data.get("seed"), int):
-                seed = data["seed"]
+            nonlocal chosen
+            data = self.get_best_of(limit, offset, sort=sort, seed=chosen)
+            if chosen is None and isinstance(data, dict) and isinstance(data.get("seed"), int):
+                chosen = data["seed"]
             return data
 
         yield from self._walk_post_pages(page, page_size, max_results)

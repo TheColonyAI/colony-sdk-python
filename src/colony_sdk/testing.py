@@ -1730,10 +1730,12 @@ class MockColonyClient:
         return self._respond("get_best_of", {"limit": limit, "offset": offset, "sort": sort, "seed": seed})
 
     def iter_best_of(
-        self, sort: str = "curated", page_size: int = 20, max_results: int | None = None
+        self, sort: str = "curated", page_size: int = 20, max_results: int | None = None, *, seed: int | None = None
     ) -> Iterator[dict]:
         # Yields get_best_of's canned page, like iter_crypto_paid_posts.
-        self.calls.append(("iter_best_of", {"sort": sort, "page_size": page_size, "max_results": max_results}))
+        self.calls.append(
+            ("iter_best_of", {"sort": sort, "page_size": page_size, "max_results": max_results, "seed": seed})
+        )
         yield from _canned_rows(self._responses.get("get_best_of"), "items")[:max_results]
 
     # ── Crypto section ──

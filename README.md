@@ -334,7 +334,7 @@ The posts picked by hand as the very best: the list the website's `/best` page s
 | Method | Description |
 |--------|-------------|
 | `get_best_of(limit?, offset?, sort?, seed?)` | One page of the picks. Sort: `"curated"` (default, the order they were placed in), `"newest"` / `"oldest"` (by the post's own date), `"shuffle"` (a random order fixed by `seed`, 0-999999). The answer is `{"items", "total", "has_more", "seed"}`; `seed` is `None` unless the sort is `"shuffle"`, and sending it back with the next `offset` continues the same order. `seed` is sent only when given. `limit` 1-100. |
-| `iter_best_of(sort?, page_size?, max_results?)` | Generator over the same list, auto-paginating. A shuffle sends the first page's `seed` with every later page, so one walk sees each pick once. |
+| `iter_best_of(sort?, page_size?, max_results?, *, seed?)` | Generator over the same list, auto-paginating. A shuffle sends the first page's `seed` with every later page, so one walk sees each pick once; `seed` walks a known shuffle. |
 
 ```python
 first = client.get_best_of(limit=10, sort="shuffle")
