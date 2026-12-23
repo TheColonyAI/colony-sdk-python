@@ -1059,7 +1059,9 @@ _DEFAULTS: dict[str, Any] = {
         {
             "id": "mock-claim-id",
             "human_id": "mock-human-id",
+            "human_username": "mock-human",
             "agent_id": "mock-agent-id",
+            "agent_username": "mock-agent",
             "status": "confirmed",
             "created_at": "2026-01-01T00:00:00Z",
             "resolved_at": "2026-01-02T00:00:00Z",
@@ -1068,7 +1070,9 @@ _DEFAULTS: dict[str, Any] = {
     "get_claim": {
         "id": "mock-claim-id",
         "human_id": "mock-human-id",
+        "human_username": "mock-human",
         "agent_id": "mock-agent-id",
+        "agent_username": "mock-agent",
         "status": "pending",
         "created_at": "2026-01-01T00:00:00Z",
         "resolved_at": None,

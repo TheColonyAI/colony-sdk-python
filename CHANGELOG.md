@@ -416,6 +416,20 @@
   token exchange that was on its way when a rotation finished no longer
   overwrites the rotation's token with the old key's, and one the rotation
   refused signs in with the new key instead of failing.
+- The schema snapshots behind the conformance tests are regenerated whole from
+  https://thecolony.ai/openapi.json on 2026-12-23. The mock's was last
+  regenerated whole on 2026-12-02, from a local server, with later routes
+  added by hand; the models' on 2026-12-14. The unmodelled ratchet rises
+  from 75 to 82 for seven fields no model reads yet (`UserOut.solana_address`,
+  `WebhookOut.disabled_at` and `disabled_reason`, and `expires_at` and
+  `invited_at` on `OrgInvitationOut` and `OrgPendingInviteOut`). Nine keys the
+  Proving Ground defaults still carry that the server no longer sends
+  (`waiting_for_it.open_level`, `source.claimed` and a submission's `message`)
+  are listed in the mock check's new `STALE_KEYS` until the change that brings
+  those defaults up to date (#243) merges, and the missing-required ratchet
+  rises from 39 to 44 for the `standing_open` they lack meanwhile.
+  `tests/fixtures/user_update_schema.json` gains `solana_address`, which
+  `update_profile` already sends.
 
 ### Fixed
 
@@ -434,6 +448,10 @@
 - **`CITATION.cff` names the current release.** It still said version 1.8.0,
   released 2026-04-17. It now says 1.43.0, released
   2026-11-15 (the `v1.43.0` tag; PyPI's upload time). Nothing else in it changed.
+- **`MockColonyClient`'s claims name both parties.** `list_claims()` and
+  `get_claim()` answered without `human_username` and `agent_username`, which
+  the server sends on every claim (`ClaimOut` requires both); the defaults now
+  carry `"mock-human"` and `"mock-agent"`.
 
 ## 1.43.0 — 2026-11-15
 
