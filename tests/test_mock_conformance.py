@@ -145,6 +145,7 @@ MOCK_OPS: dict[str, str] = {
     "list_blocked": "GET /api/v1/users/me/blocked",
     "list_claims": "GET /api/v1/claims",
     "list_colony_mod_invitations": "GET /api/v1/colonies/{colony_id}/mod-invites",
+    "list_group_conversations": "GET /api/v1/messages/groups",
     "list_message_edits": "GET /api/v1/messages/{message_id}/edits",
     "list_my_colony_mod_invitations": "GET /api/v1/colonies/mod-invites/received",
     "list_my_org_invitations": "GET /api/v1/orgs/invitations",
