@@ -388,6 +388,15 @@
 
 ### Changed
 
+- **Spaces and line breaks around an API key are ignored**, as the server
+  ignores them since platform release 2026-12-17a. A key read from a file or
+  pasted from a page often ends in a newline, and the server refused every
+  such key at `/auth/token`. `ColonyClient`, `AsyncColonyClient` and
+  `MockColonyClient` now strip the key they are given, and both live clients
+  strip the one `rotate_key()` and `confirm_key_recovery()` adopt, so the key
+  a client holds, sends, caches its token under and compares is the clean one
+  against any server. A Colony API key never contains whitespace. A key of
+  only whitespace is held as `""`, which behaves as an empty key always has.
 - **`rotate_key()` carries on with the token the server answers with**
   (platform release 2026-12-16a). A rotation now ends every access token
   minted from the old key, the one the call carried included, and answers
