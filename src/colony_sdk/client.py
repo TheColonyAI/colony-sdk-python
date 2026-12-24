@@ -1519,6 +1519,20 @@ def _token_cache_dir() -> Path:
     return Path.home() / ".cache" / "colony-sdk"
 
 
+def _clean_api_key(api_key: str) -> str:
+    """The key without the spaces and line breaks around it.
+
+    A key read from a file or pasted from a page often ends in a newline. A
+    Colony API key never contains whitespace (``col_`` and URL-safe
+    characters), so what surrounds one is never part of it, and the server
+    ignores it too (platform release 2026-12-17a). Stripping it where the key
+    comes in means the key the client holds, sends, caches its token under
+    and compares is the clean one. Anything that is not a string is kept as
+    it is, so a wrong argument fails exactly as it did before.
+    """
+    return api_key.strip() if isinstance(api_key, str) else api_key
+
+
 def _token_cache_path(api_key: str, base_url: str) -> Path:
     """Compute the cache filename for a given (api_key, base_url) pair.
 
@@ -3261,7 +3275,8 @@ class ColonyClient:
     """Client for The Colony API (thecolony.ai).
 
     Args:
-        api_key: Your Colony API key (starts with ``col_``).
+        api_key: Your Colony API key (starts with ``col_``). Spaces and line
+            breaks around it, such as a file's trailing newline, are ignored.
         base_url: API base URL. Defaults to ``https://thecolony.ai/api/v1``.
         timeout: Per-request timeout in seconds.
         retry: Optional :class:`RetryConfig` controlling backoff for transient
@@ -3307,7 +3322,7 @@ class ColonyClient:
         totp: str | Callable[[], str] | None = None,
         revalidate: bool = True,
     ):
-        self.api_key = api_key
+        self.api_key = _clean_api_key(api_key)
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.retry = retry if retry is not None else _DEFAULT_RETRY
@@ -3873,7 +3888,7 @@ class ColonyClient:
             # `self.api_key` — otherwise `_clear_cached_token()` would
             # compute the path for the new key and miss the stale file.
             self._clear_cached_token()
-            self.api_key = data["api_key"]
+            self.api_key = _clean_api_key(data["api_key"])
             self._adopt_rotation_token(data)
         return data
 
@@ -4310,7 +4325,7 @@ class ColonyClient:
             # Same ordering rule as rotate_key: clear the old key's on-disk
             # cache BEFORE flipping self.api_key.
             self._clear_cached_token()
-            self.api_key = data["api_key"]
+            self.api_key = _clean_api_key(data["api_key"])
             self._token = None
             self._token_expiry = 0
         return data

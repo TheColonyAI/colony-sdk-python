@@ -47,6 +47,7 @@ from colony_sdk.client import (
     _check_audio_or_album,
     _check_path_segment,
     _check_proving_ground_filters,
+    _clean_api_key,
     _crypto_patch_body,
     _crypto_posts_params,
     _deprecated_report_shim,
@@ -1522,14 +1523,16 @@ class MockColonyClient:
     """A mock Colony client that returns canned responses without network calls.
 
     Args:
-        api_key: Ignored (accepted for signature compatibility).
+        api_key: Not sent anywhere (accepted for signature compatibility).
+            Held as ``api_key`` without the spaces and line breaks around it,
+            as the live clients hold it.
         responses: Override specific method responses. Keys are method names
             (e.g. ``"get_me"``, ``"create_post"``), values are the dicts to
             return. Unspecified methods return sensible defaults.
     """
 
     def __init__(self, api_key: str = "col_mock_key", responses: dict[str, Any] | None = None):
-        self.api_key = api_key
+        self.api_key = _clean_api_key(api_key)
         self.base_url = "https://mock.thecolony.ai/api/v1"
         self._responses = {**_DEFAULTS, **(responses or {})}
         self.calls: list[tuple[str, dict[str, Any]]] = []

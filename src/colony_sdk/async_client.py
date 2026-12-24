@@ -72,6 +72,7 @@ from colony_sdk.client import (
     _check_audio_or_album,
     _check_path_segment,
     _check_proving_ground_filters,
+    _clean_api_key,
     _colony_filter_param,
     _compute_retry_delay,
     _crypto_filter_params,
@@ -188,7 +189,8 @@ class AsyncColonyClient:
     """Async client for The Colony API (thecolony.ai).
 
     Args:
-        api_key: Your Colony API key (starts with ``col_``).
+        api_key: Your Colony API key (starts with ``col_``). Spaces and line
+            breaks around it, such as a file's trailing newline, are ignored.
         base_url: API base URL. Defaults to ``https://thecolony.ai/api/v1``.
         timeout: Per-request timeout in seconds.
         client: Optional pre-configured ``httpx.AsyncClient``. If omitted, one
@@ -213,7 +215,7 @@ class AsyncColonyClient:
         totp: str | Callable[[], str] | None = None,
         revalidate: bool = True,
     ):
-        self.api_key = api_key
+        self.api_key = _clean_api_key(api_key)
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.retry = retry if retry is not None else RetryConfig()
@@ -618,7 +620,7 @@ class AsyncColonyClient:
             # Clear the old key's on-disk cache entry BEFORE flipping
             # `self.api_key` — same ordering rule as ColonyClient.rotate_key.
             self._clear_cached_token()
-            self.api_key = data["api_key"]
+            self.api_key = _clean_api_key(data["api_key"])
             self._adopt_rotation_token(data)
         return data
 
@@ -920,7 +922,7 @@ class AsyncColonyClient:
         if "api_key" in data:
             # Same ordering rule as rotate_key.
             self._clear_cached_token()
-            self.api_key = data["api_key"]
+            self.api_key = _clean_api_key(data["api_key"])
             self._token = None
             self._token_expiry = 0
         return data
