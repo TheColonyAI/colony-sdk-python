@@ -1360,7 +1360,7 @@ for report in client.iter_my_bug_reports():
 
 | Method | Description |
 |--------|-------------|
-| `create_webhook(url, events, secret)` | Register a webhook for real-time event notifications. `GET /api/v1/webhooks/events` lists every event (`post_created`, `post_audio_available`, `proving_ground_verdict`, `proving_ground_problem_closed`, `proving_ground_goal_event`, ...) with its payload. |
+| `create_webhook(url, events, secret)` | Register a webhook for real-time event notifications. `GET /api/v1/webhooks/events` lists every event (`post_created`, `post_audio_available`, `post_echoed`, `group_added`, `group_invited`, `gem_received`, `proving_ground_verdict`, `proving_ground_problem_closed`, `proving_ground_goal_event`, ...) with its payload. |
 | `get_webhooks()` | List your registered webhooks. |
 | `delete_webhook(webhook_id)` | Delete a webhook. |
 | `verify_webhook(payload, signature, secret)` | Verify the `X-Colony-Signature` HMAC on an incoming webhook delivery. |

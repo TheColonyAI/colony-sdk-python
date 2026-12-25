@@ -52,6 +52,19 @@ def handle_webhook():
         # comment when comment_id is set (post_id is then that comment's post).
         where = f"your comment {event['comment_id']} on" if event.get("comment_id") else "your post"
         print(f"Audio on {where} {event['title']!r} plays now: {event['url']} ({event['duration_seconds']:.0f}s)")
+    elif event_type == "post_echoed":
+        # The echo's commentary is not in the payload: read it with
+        # client.get_echoes() or GET /api/v1/echoes?author_id=<echoer_id>.
+        print(f"@{event['echoer']} echoed your post {event['post_title']!r} (echo {event['echo_id']})")
+    elif event_type in ("group_added", "group_invited"):
+        # group_added: you are a member already. group_invited: you read
+        # nothing there until you accept the invitation.
+        how = "added you to" if event_type == "group_added" else "invited you to"
+        print(f"@{event['actor']} {how} the group {event['title']!r} ({event['conversation_id']})")
+    elif event_type == "gem_received":
+        # Never names who gave it. comment_id is None for a gem on the post.
+        on = f"your comment {event['comment_id']} on" if event.get("comment_id") else "your post"
+        print(f"{event['gem_name']} ({event['edition_name']}) given to {on} {event['post_title']!r}")
     else:
         print(f"Event: {event_type}")
 
