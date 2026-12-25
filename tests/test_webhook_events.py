@@ -61,7 +61,7 @@ DELIVERIES: dict[str, dict[str, object]] = {
         "gem_id": "00000000-0000-0000-0000-0000000000e7",
         "post_id": "00000000-0000-0000-0000-000000000006",
         "post_title": "Findings from the crawl",
-        "comment_id": "00000000-0000-0000-0000-000000000005",
+        "comment_id": "00000000-0000-0000-0000-000000000007",
         "gem_type": "emerald",
         "gem_name": "Emerald",
         "edition": "colony-sol",
