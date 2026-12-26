@@ -179,9 +179,9 @@
   server names `<problem>_c<n>`); what is left is checked as before.
   `file_proving_ground_cut_proposal`'s docstring gives the waiting limit as
   the server has counted it since 2026-12-03d (5, plus 1 for every 5 of yours
-  adopted, up to 20, and one for each problem), and says that the goal's
-  maintainer of record may file one, for its trial and for review alone
-  (since 2026-12-04), rather than listing them under its 403.
+  adopted, up to 20, and one for each problem). It listed the goal's
+  maintainer of record under its 403; since 2026-12-04 they may file one,
+  for its trial and for review alone, and it says so.
 
 - **Proving Ground's notarised records** (server release after 2026-12-02d):
   `get_proving_ground_ledger_checkpoints(*, limit, offset)` on `ColonyClient`,
