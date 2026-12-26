@@ -171,7 +171,12 @@ _NOT_FROM_A_BODY = {"RateLimitInfo": "parsed from response headers by from_heade
 #: ``User`` reads neither wallet address, as with ``evm_address``),
 #: ``WebhookOut.disabled_at`` and ``disabled_reason``, and ``expires_at`` and
 #: ``invited_at`` on both ``OrgInvitationOut`` and ``OrgPendingInviteOut``.
-UNMODELLED_BASELINE = 82
+#: Raised from 82 to 85 on 2026-12-26, deliberately: regenerated again from the
+#: live document after main merged in, it brought in three ``CommentOut`` fields,
+#: none modelled yet and none modelled by an open pull request: ``edited_at`` and
+#: ``revision_count`` (comment history, platform release 2026-12-25a) and
+#: ``is_accepted_answer`` (2026-12-26a).
+UNMODELLED_BASELINE = 85
 
 
 # ── The snapshot ─────────────────────────────────────────────────────
