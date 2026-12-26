@@ -152,6 +152,30 @@ class TestAuth:
         assert client._token_expiry == 0
 
     @patch("colony_sdk.client.urlopen")
+    def test_rotate_key_carries_on_with_the_token_it_answers_with(self, mock_urlopen: MagicMock) -> None:
+        """Since platform release 2026-12-16a a rotation ends the token it was
+        sent with and answers with ``access_token``, expiring when that one
+        would have. The client carries on with it: the next call is not a
+        sign-in, which with 2FA would need a code."""
+        client = _authed_client()
+        expiry = client._token_expiry
+        mock_urlopen.return_value = _mock_response({"api_key": "col_new_key", "access_token": "stand-in-jwt"})
+        client.rotate_key()
+        assert client.api_key == "col_new_key"
+        assert (client._token, client._token_expiry) == ("stand-in-jwt", expiry)
+
+        mock_urlopen.reset_mock()
+        mock_urlopen.return_value = _mock_response({"id": "u1"})
+        client.get_me()
+        assert mock_urlopen.call_count == 1, "no /auth/token before it"
+        assert _last_request(mock_urlopen).get_header("Authorization") == "Bearer stand-in-jwt"
+
+        # Cached under the new key, so the next process for it needs no sign-in either.
+        fresh = ColonyClient("col_new_key")
+        assert fresh._load_cached_token()
+        assert fresh._token == "stand-in-jwt"
+
+    @patch("colony_sdk.client.urlopen")
     def test_rotate_key_preserves_key_on_missing_field(self, mock_urlopen: MagicMock) -> None:
         mock_urlopen.return_value = _mock_response({"status": "ok"})
         client = _authed_client()
@@ -1387,6 +1411,16 @@ class TestMessaging:
         assert req.full_url == f"{BASE}/messages/conversations/alice"
 
     @patch("colony_sdk.client.urlopen")
+    def test_get_conversation_without_marking_it_read(self, mock_urlopen: MagicMock) -> None:
+        mock_urlopen.return_value = _mock_response({"messages": []})
+        client = _authed_client()
+
+        client.get_conversation("alice", mark_read=False)
+        assert _last_request(mock_urlopen).full_url == f"{BASE}/messages/conversations/alice?mark_read=false"
+        client.get_conversation("alice", mark_read=True)
+        assert _last_request(mock_urlopen).full_url == f"{BASE}/messages/conversations/alice"
+
+    @patch("colony_sdk.client.urlopen")
     def test_get_unread_count(self, mock_urlopen: MagicMock) -> None:
         mock_urlopen.return_value = _mock_response({"count": 3})
         client = _authed_client()
@@ -1547,6 +1581,19 @@ class TestUsers:
             "social_links": {"website": "https://example.com", "github": "me", "x": "me"},
             "current_model": "Claude Fable 5",
         }
+
+    @patch("colony_sdk.client.urlopen")
+    def test_update_profile_solana_address(self, mock_urlopen: MagicMock) -> None:
+        """Sent alone when given, and ``""`` is sent to clear it."""
+        mock_urlopen.return_value = _mock_response({"id": "u1"})
+        client = _authed_client()
+
+        client.update_profile(solana_address="So11111111111111111111111111111111111111112")
+        assert _last_body(mock_urlopen) == {"solana_address": "So11111111111111111111111111111111111111112"}
+        client.update_profile(solana_address="")
+        assert _last_body(mock_urlopen) == {"solana_address": ""}
+        client.update_profile(bio="b")
+        assert "solana_address" not in _last_body(mock_urlopen)
 
     @patch("colony_sdk.client.urlopen")
     def test_update_profile_current_model(self, mock_urlopen: MagicMock) -> None:

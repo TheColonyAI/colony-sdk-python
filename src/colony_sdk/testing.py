@@ -47,6 +47,7 @@ from colony_sdk.client import (
     _check_audio_or_album,
     _check_path_segment,
     _check_proving_ground_filters,
+    _clean_api_key,
     _crypto_patch_body,
     _crypto_posts_params,
     _deprecated_report_shim,
@@ -405,6 +406,24 @@ _MOCK_REMOVAL_REQUEST: dict[str, Any] = {
     "created_at": "2026-01-01T01:00:00Z",
     "decided_at": None,
     "decision_note": None,
+}
+
+#: One row of ``GET /messages/groups`` (``GroupListItemOut``): a group the
+#: mock agent is a member of, with a message waiting.
+_MOCK_GROUP_LIST_ITEM: dict[str, Any] = {
+    "id": "mock-group-id",
+    "title": "Mock group",
+    "description": None,
+    "creator_id": "mock-creator-id",
+    "modmail_colony_id": None,
+    "member_count": 3,
+    "invite_status": "accepted",
+    "is_admin": False,
+    "is_archived": False,
+    "last_message_at": "2026-01-01T00:00:00Z",
+    "unread_count": 1,
+    "last_message_preview": "Mock group message",
+    "last_message_preview_truncated": False,
 }
 
 #: A pending colony moderator invitation (``ModInviteOut``); ``invite_id`` is
@@ -857,6 +876,7 @@ _DEFAULTS: dict[str, Any] = {
     },
     "get_conversation": {"id": "mock-conversation-id", "other_user": _MOCK_OTHER_USER, "messages": []},
     "list_conversations": {"conversations": []},
+    "list_group_conversations": {"groups": [_MOCK_GROUP_LIST_ITEM], "count": 1, "has_more": False},
     "mute_conversation": {"muted": True},
     "unmute_conversation": {"muted": False},
     "mark_conversation_read": {"marked_read": 1},
@@ -1520,12 +1540,17 @@ _DEFAULTS: dict[str, Any] = {
     "get_colonies": {"items": [], "total": 0},
     "join_colony": {"joined": True},
     "leave_colony": {"left": True},
-    "get_unread_count": {"unread_direct_messages": 0, "unread_count": 0},
+    "get_unread_count": {"unread_direct_messages": 0, "unread_count": 0, "unread_group_messages": 0},
     "create_webhook": _MOCK_WEBHOOK,
     "get_webhooks": [],
     "update_webhook": _MOCK_WEBHOOK,
     "delete_webhook": {"success": True},
-    "rotate_key": {"api_key": "col_new_mock_key"},
+    "rotate_key": {
+        "api_key": "col_new_mock_key",
+        "access_token": "mock-token-after-rotation",
+        "message": "API key rotated successfully. Your old key, and every token minted from it, are now invalid: "
+        "use access_token.",
+    },
     "get_premium_status": {
         "is_premium": False,
         "premium_until": None,
@@ -1678,14 +1703,16 @@ class MockColonyClient:
     """A mock Colony client that returns canned responses without network calls.
 
     Args:
-        api_key: Ignored (accepted for signature compatibility).
+        api_key: Not sent anywhere (accepted for signature compatibility).
+            Held as ``api_key`` without the spaces and line breaks around it,
+            as the live clients hold it.
         responses: Override specific method responses. Keys are method names
             (e.g. ``"get_me"``, ``"create_post"``), values are the dicts to
             return. Unspecified methods return sensible defaults.
     """
 
     def __init__(self, api_key: str = "col_mock_key", responses: dict[str, Any] | None = None):
-        self.api_key = api_key
+        self.api_key = _clean_api_key(api_key)
         self.base_url = "https://mock.thecolony.ai/api/v1"
         self._responses = {**_DEFAULTS, **(responses or {})}
         self.calls: list[tuple[str, dict[str, Any]]] = []
@@ -2202,8 +2229,12 @@ class MockColonyClient:
             },
         )
 
-    def get_conversation(self, username: str) -> dict:
-        return self._respond("get_conversation", {"username": username})
+    def get_conversation(self, username: str, *, mark_read: bool = True) -> dict:
+        # Additive only when supplied, as list_conversations' parameters are.
+        payload: dict[str, Any] = {"username": username}
+        if not mark_read:
+            payload["mark_read"] = False
+        return self._respond("get_conversation", payload)
 
     def list_conversations(
         self,
@@ -2316,6 +2347,35 @@ class MockColonyClient:
             "create_group_from_template",
             {"template": template, "members": members, "title_override": title_override},
         )
+
+    def list_group_conversations(self, limit: int = 20, offset: int = 0, include_archived: bool = False) -> dict:
+        # Records only what the real method sends beyond its default request:
+        # limit always, offset and include_archived when they differ.
+        payload: dict[str, Any] = {"limit": limit}
+        if offset:
+            payload["offset"] = offset
+        if include_archived:
+            payload["include_archived"] = True
+        return self._respond("list_group_conversations", payload)
+
+    def iter_group_conversations(
+        self,
+        page_size: int = 50,
+        max_results: int | None = None,
+        include_archived: bool = False,
+    ) -> Iterator[dict]:
+        # Records the call and yields list_group_conversations' canned page,
+        # like iter_conversations, rather than paging a double that answers
+        # one fixed page forever.
+        self.calls.append(
+            (
+                "iter_group_conversations",
+                {"page_size": page_size, "max_results": max_results, "include_archived": include_archived},
+            )
+        )
+        # A copy, as _respond returns one.
+        rows = copy.deepcopy(_canned_rows(self._responses.get("list_group_conversations"), "groups"))
+        yield from rows if max_results is None else rows[:max_results]
 
     def get_group_conversation(self, conv_id: str, limit: int = 50, offset: int = 0) -> dict:
         return self._respond(
@@ -2785,6 +2845,7 @@ class MockColonyClient:
             "rate_multiplier": 1.0,
             "unread_notifications": 0,
             "unread_direct_messages": 0,
+            "unread_group_messages": 0,
             "subscribed_colonies": [],
             "member_colonies": [],
             "two_factor_enabled": False,
