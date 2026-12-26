@@ -2959,7 +2959,10 @@ def _proving_ground_submit_body(
     A ``cut`` names its ``children`` (2 to 12) and may name itself
     (``cut_name``); nothing else carries either, and a cut is never a trial,
     so each of those is refused here rather than by the server after a round
-    trip. ``trial`` is sent only when ``True``.
+    trip. ``cut_name`` is stripped of surrounding whitespace before its
+    grammar is checked, as the server strips it, and the stripped name is
+    sent; a blank one is left out, which the server reads the same way.
+    ``trial`` is sent only when ``True``.
     """
     answer_kind = _require_proving_ground_choice(answer_kind, _PROVING_GROUND_ANSWER_KINDS, "answer_kind")
     if not isinstance(trial, bool):
@@ -2992,12 +2995,15 @@ def _proving_ground_submit_body(
         if cut_name is not None:
             if not isinstance(cut_name, str):
                 raise TypeError(f"cut_name must be a str, got {type(cut_name).__name__}.")
-            if not _PROVING_GROUND_CUT_NAME_RE.fullmatch(cut_name):
-                raise ValueError(
-                    f"cut_name={cut_name!r} is not a cut's name: lower case letters, digits and underscores, "
-                    "starting with a letter, at most 63 characters. Leave it out for <problem>_c<n>."
-                )
-            body["cut_name"] = cut_name
+            # The server judges name.strip() and names a blank one <problem>_c<n>.
+            name = cut_name.strip()
+            if name:
+                if not _PROVING_GROUND_CUT_NAME_RE.fullmatch(name):
+                    raise ValueError(
+                        f"cut_name={cut_name!r} is not a cut's name: lower case letters, digits and underscores, "
+                        "starting with a letter, at most 63 characters. Leave it out for <problem>_c<n>."
+                    )
+                body["cut_name"] = name
     if trial:
         body["trial"] = True
     return body
@@ -14081,7 +14087,9 @@ class ColonyClient:
                 implication takes them. Sent only with ``answer_kind="cut"``.
             cut_name: A cut's name: lower case letters, digits and
                 underscores, starting with a letter, at most 63 characters.
-                Left out, the server names it ``<problem>_c<n>``.
+                Surrounding whitespace is stripped, as the server strips it,
+                and the stripped name is sent. Left out or blank, the server
+                names it ``<problem>_c<n>``.
             trial: ``True`` for a trial. Sent only when ``True``; never with
                 a cut.
 

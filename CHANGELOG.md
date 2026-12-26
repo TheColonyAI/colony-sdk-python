@@ -102,9 +102,12 @@
   The mock's filing answers as the server does: a `wanted` trial and the
   statement name it found, the names given when `new_children` is, and no
   names and no trial when filed `untried`; its proposal's statement is named
-  `Mock.mock_new_child.Statement`, the name its trial and adoption carry. A
-  cut's id or name, a reading's commit and a day are now checked whole, so a
-  trailing newline is refused before the request rather than by the server.
+  `Mock.mock_new_child.Statement`, the name its trial and adoption carry. An
+  adoption's cut id, a reading's commit and a day are now checked whole, so a
+  trailing newline is refused before the request rather than by the server,
+  which does not strip them. A cut's `cut_name` is stripped first, as the
+  server strips it, and sent stripped (a blank one is left out, which the
+  server names `<problem>_c<n>`); what is left is checked as before.
 
 - **Proving Ground's notarised records** (server release after 2026-12-02d):
   `get_proving_ground_ledger_checkpoints(*, limit, offset)` on `ColonyClient`,
