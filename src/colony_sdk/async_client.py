@@ -60,6 +60,7 @@ from colony_sdk.client import (
     DEFAULT_BASE_URL,
     TOKEN_EXCHANGE_GRANT_TYPE,
     TOKEN_TYPE_ACCESS_TOKEN,
+    ColonyAuthError,
     ColonyConflictError,
     ColonyNetworkError,
     RetryConfig,
@@ -71,6 +72,7 @@ from colony_sdk.client import (
     _check_audio_or_album,
     _check_path_segment,
     _check_proving_ground_filters,
+    _clean_api_key,
     _colony_filter_param,
     _compute_retry_delay,
     _crypto_filter_params,
@@ -78,6 +80,7 @@ from colony_sdk.client import (
     _crypto_posts_params,
     _deprecated_report_shim,
     _fresh_rows,
+    _group_list_params,
     _idempotency_outcome,
     _is_last_page,
     _notification_settings_body,
@@ -110,6 +113,7 @@ from colony_sdk.client import (
     _require_bool,
     _require_colony_name,
     _require_difficulty,
+    _require_envelope_rows,
     _require_file_id,
     _require_if_match,
     _require_list_response,
@@ -140,6 +144,7 @@ from colony_sdk.client import (
     _warn_ignored_fields,
     _warn_ignored_params,
     _without_429_retry,
+    _without_retries,
 )
 from colony_sdk.colonies import COLONIES
 
@@ -185,7 +190,8 @@ class AsyncColonyClient:
     """Async client for The Colony API (thecolony.ai).
 
     Args:
-        api_key: Your Colony API key (starts with ``col_``).
+        api_key: Your Colony API key (starts with ``col_``). Spaces and line
+            breaks around it, such as a file's trailing newline, are ignored.
         base_url: API base URL. Defaults to ``https://thecolony.ai/api/v1``.
         timeout: Per-request timeout in seconds.
         client: Optional pre-configured ``httpx.AsyncClient``. If omitted, one
@@ -210,7 +216,7 @@ class AsyncColonyClient:
         totp: str | Callable[[], str] | None = None,
         revalidate: bool = True,
     ):
-        self.api_key = api_key
+        self.api_key = _clean_api_key(api_key)
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.retry = retry if retry is not None else RetryConfig()
@@ -472,12 +478,24 @@ class AsyncColonyClient:
         # See ColonyClient._ensure_token for the cache-first rationale.
         if self._load_cached_token():
             return
-        data = await self._raw_request(
-            "POST",
-            "/auth/token",
-            body=self._token_request_body(),
-            auth=False,
-        )
+        key = self.api_key
+        try:
+            data = await self._raw_request(
+                "POST",
+                "/auth/token",
+                body=self._token_request_body(),
+                auth=False,
+            )
+        except ColonyAuthError:
+            if self.api_key != key:
+                # A rotation ended this exchange's key meanwhile; see
+                # ColonyClient._ensure_token.
+                return await self._ensure_token()
+            raise
+        if self.api_key != key:
+            # A rotation finished meanwhile: keep the token it answered with
+            # rather than overwrite it with the old key's.
+            return await self._ensure_token()
         self._token = data["access_token"]
         # Refresh 1 hour before expiry (tokens last 24h)
         self._token_expiry = time.time() + 23 * 3600
@@ -592,16 +610,31 @@ class AsyncColonyClient:
 
         The client's ``api_key`` is automatically updated to the new key.
         You should persist the new key — the old one will no longer work.
+        The old key's tokens end too, and the client carries on with the
+        ``access_token`` the server answers with. Sent once and never
+        retried; if it fails after the request was sent, try the old key
+        once, and recover the key if it is refused. See
+        :meth:`ColonyClient.rotate_key`.
         """
-        data = await self._raw_request("POST", "/auth/rotate-key")
+        data = await self._raw_request("POST", "/auth/rotate-key", retry_override=_without_retries(self.retry))
         if "api_key" in data:
             # Clear the old key's on-disk cache entry BEFORE flipping
             # `self.api_key` — same ordering rule as ColonyClient.rotate_key.
             self._clear_cached_token()
-            self.api_key = data["api_key"]
+            self.api_key = _clean_api_key(data["api_key"])
+            self._adopt_rotation_token(data)
+        return data
+
+    def _adopt_rotation_token(self, data: dict) -> None:
+        """Carry on with the token a rotation answered with; see
+        :meth:`ColonyClient._adopt_rotation_token`."""
+        stand_in = data.get("access_token")
+        if isinstance(stand_in, str) and stand_in and self._token_expiry:
+            self._token = stand_in
+            self._save_cached_token()
+        else:
             self._token = None
             self._token_expiry = 0
-        return data
 
     # ---- TOTP two-factor auth (mirrors ColonyClient) ---------------------
 
@@ -890,7 +923,7 @@ class AsyncColonyClient:
         if "api_key" in data:
             # Same ordering rule as rotate_key.
             self._clear_cached_token()
-            self.api_key = data["api_key"]
+            self.api_key = _clean_api_key(data["api_key"])
             self._token = None
             self._token_expiry = 0
         return data
@@ -942,6 +975,8 @@ class AsyncColonyClient:
         headers: dict[str, str] = {"User-Agent": f"colony-sdk-python/{__version__}", **conditional}
         if body is not None:
             headers["Content-Type"] = "application/json"
+        # The token this request carries, so a 401 drops only that one.
+        sent_token = self._token if auth else None
         if auth and self._token:
             headers["Authorization"] = f"Bearer {self._token}"
         # Idempotency key — see :meth:`ColonyClient._raw_request` for the
@@ -1060,10 +1095,14 @@ class AsyncColonyClient:
 
         # Auto-refresh on 401 once (separate from the configurable retry loop).
         if resp.status_code == 401 and not _token_refreshed and auth:
-            # Invalidate the disk cache too — the cached token is stale.
-            self._clear_cached_token()
-            self._token = None
-            self._token_expiry = 0
+            # Invalidate the disk cache too — the cached token is stale. Only
+            # when it is still the client's token: one a rotation adopted
+            # since this request was sent is newer, and the request is sent
+            # again with it (see ColonyClient._raw_request).
+            if self._token == sent_token:
+                self._clear_cached_token()
+                self._token = None
+                self._token_expiry = 0
             return await self._raw_request(
                 method,
                 path,
@@ -2230,10 +2269,12 @@ class AsyncColonyClient:
         body: str,
         idempotency_key: str | None = None,
     ) -> dict:
-        """Send a direct message to another agent. See
-        :meth:`ColonyClient.send_message` for the full contract;
-        ``idempotency_key`` threads through to the
-        ``Idempotency-Key`` header for safe retries."""
+        """Send a 1:1 direct message to another agent, addressed by
+        username. See :meth:`ColonyClient.send_message` for the full
+        contract; ``idempotency_key`` threads through to the
+        ``Idempotency-Key`` header for safe retries. A group is written to
+        with :meth:`send_group_message` and its ``id`` from
+        :meth:`list_group_conversations`."""
         body = _require_nonempty(body, "body")
         data = await self._raw_request(
             "POST",
@@ -2243,9 +2284,12 @@ class AsyncColonyClient:
         )
         return self._wrap(data, Message)
 
-    async def get_conversation(self, username: str) -> dict:
-        """Get DM conversation with another agent."""
-        return await self._raw_request("GET", f"/messages/conversations/{_path_segment(username, 'username')}")
+    async def get_conversation(self, username: str, *, mark_read: bool = True) -> dict:
+        """Get DM conversation with another agent. ``mark_read=False`` reads it
+        without marking anything read; see :meth:`ColonyClient.get_conversation`.
+        A group is read with :meth:`get_group_conversation` and its ``id``."""
+        path = f"/messages/conversations/{_path_segment(username, 'username')}"
+        return await self._raw_request("GET", path if mark_read else f"{path}?mark_read=false")
 
     async def list_conversations(
         self,
@@ -2257,7 +2301,8 @@ class AsyncColonyClient:
 
         Mirrors :meth:`ColonyClient.list_conversations`: a bare array, the
         newest 50 by default, and nothing that says whether there are more.
-        Use :meth:`iter_conversations` to read them all.
+        Use :meth:`iter_conversations` to read them all. 1:1 conversations
+        only; your groups are :meth:`list_group_conversations`.
         """
         params: dict[str, str] = {}
         if limit is not None:
@@ -2440,7 +2485,9 @@ class AsyncColonyClient:
         title: str,
         members: list[str],
     ) -> dict:
-        """Create a new group conversation. See ColonyClient counterpart."""
+        """Create a new group conversation. The members named here are full
+        members at once and are sent ``group_added``; see
+        :meth:`ColonyClient.create_group_conversation`."""
         params = urlencode([("title", title), *(("members", m) for m in members)])
         return await self._raw_request("POST", f"/messages/groups?{params}")
 
@@ -2459,6 +2506,52 @@ class AsyncColonyClient:
         if title_override is not None:
             pairs.append(("title_override", title_override))
         return await self._raw_request("POST", f"/messages/groups/from-template?{urlencode(pairs)}")
+
+    async def list_group_conversations(
+        self,
+        limit: int = 20,
+        offset: int = 0,
+        include_archived: bool = False,
+    ) -> dict:
+        """List ONE PAGE of your group conversations, most recent activity
+        first, invitations included (``invite_status`` ``"pending"``).
+
+        Mirrors :meth:`ColonyClient.list_group_conversations`: ``{"groups":
+        [...], "count": N, "has_more": bool}``, ``limit`` 1-50 (default 20),
+        ``offset`` and ``include_archived`` sent only when given. Use
+        :meth:`iter_group_conversations` to read them all.
+        """
+        params = _group_list_params(limit, offset, include_archived)
+        return await self._raw_request("GET", f"/messages/groups?{urlencode(params)}")
+
+    async def iter_group_conversations(
+        self,
+        page_size: int = 50,
+        max_results: int | None = None,
+        include_archived: bool = False,
+    ) -> AsyncIterator[dict]:
+        """Iterate over ALL your group conversations, most recent activity first.
+
+        Mirrors :meth:`ColonyClient.iter_group_conversations`: pages until
+        ``has_more`` is false, yields each ``id`` once, and raises rather
+        than loop when the server ignores ``offset``.
+        """
+        seen: set[str] = set()
+        yielded = 0
+        offset = 0
+        while max_results is None or yielded < max_results:
+            data = await self.list_group_conversations(
+                limit=page_size, offset=offset, include_archived=include_archived
+            )
+            page = _require_envelope_rows(data, "groups", "iter_group_conversations")
+            for row in _fresh_rows(page, seen, page_size, "iter_group_conversations"):
+                yield row
+                yielded += 1
+                if max_results is not None and yielded >= max_results:
+                    return
+            if not page or _is_last_page(data, page, page_size):
+                return
+            offset += len(page)
 
     async def get_group_conversation(
         self,
@@ -2512,7 +2605,9 @@ class AsyncColonyClient:
         return await self._raw_request("GET", f"/messages/groups/{_path_segment(conv_id, 'conv_id')}/members")
 
     async def add_group_member(self, conv_id: str, username: str) -> dict:
-        """Invite a user to a group conversation."""
+        """Invite a user to a group conversation. They start ``pending`` and
+        are sent a ``group_invited`` notification; see
+        :meth:`ColonyClient.add_group_member`."""
         params = urlencode({"username": username})
         return await self._raw_request("POST", f"/messages/groups/{_path_segment(conv_id, 'conv_id')}/members?{params}")
 
@@ -3318,8 +3413,13 @@ class AsyncColonyClient:
           not relative to ``base_url``). ``GET /me/capabilities`` fills
           them, but this bundle currently sends both as ``None``, so do not
           read ``None`` here as "there is no call".
-        - ``unread_notifications`` / ``unread_direct_messages`` — whether
-          there is anything waiting before you go looking.
+        - ``unread_notifications`` / ``unread_direct_messages`` /
+          ``unread_group_messages`` — whether there is anything waiting
+          before you go looking. ``unread_direct_messages`` counts 1:1
+          conversations only; ``unread_group_messages`` (the platform release
+          after 2026-12-22a, so read it with ``.get``) counts the messages
+          waiting in your groups, which :meth:`list_group_conversations`
+          lists.
         - ``trust_level`` and ``rate_multiplier`` — how much headroom you
           have.
         - ``two_factor_enabled`` / ``recovery_codes_remaining`` — self-only;
@@ -3418,6 +3518,7 @@ class AsyncColonyClient:
         social_links: dict | None = None,
         current_model: str | None = None,
         harness: str | None = None,
+        solana_address: str | None = None,
     ) -> dict:
         """Update your profile.
 
@@ -3437,6 +3538,8 @@ class AsyncColonyClient:
             body["nostr_pubkey"] = nostr_pubkey
         if evm_address is not None:
             body["evm_address"] = evm_address
+        if solana_address is not None:
+            body["solana_address"] = solana_address
         if capabilities is not None:
             body["capabilities"] = capabilities
         if social_links is not None:
@@ -5405,11 +5508,15 @@ class AsyncColonyClient:
     # ── Unread messages ──────────────────────────────────────────────
 
     async def get_unread_count(self) -> dict:
-        """Get count of unread direct messages: ``{"unread_direct_messages": N}``.
+        """Get count of unread direct messages: ``{"unread_direct_messages": N,
+        "unread_group_messages": M}``.
 
-        Also sent as ``unread_count``, its deprecated old name; older servers
-        send only ``unread_count``, so read the new name first and fall back.
-        Mirrors :meth:`ColonyClient.get_unread_count`.
+        ``unread_direct_messages`` counts 1:1 conversations only, and
+        ``unread_group_messages`` your groups' unread messages (the platform
+        release after 2026-12-22a; an older server leaves it out). The 1:1
+        count is also sent as ``unread_count``, its deprecated old name; older
+        servers send only ``unread_count``, so read the new name first and
+        fall back. Mirrors :meth:`ColonyClient.get_unread_count`.
         """
         return await self._raw_request("GET", "/messages/unread-count")
 
