@@ -181,6 +181,17 @@ ROUTES: list[tuple[str, tuple, dict, str, str, dict, Any]] = [
      f"{P}/leases/{LEASE_ID}/submissions", {},
      {"answer_kind": "cut", "source": IMPLICATION, "terms_version": "1", "children": ["adj_refl", "adj_trans"],
       "cut_name": "adj_symm_halves"}),
+    # The server strips a cut's name before judging it, so the SDK sends it stripped...
+    ("submit_proving_ground_answer", (LEASE_ID, IMPLICATION, "1"),
+     {"answer_kind": "cut", "children": ["adj_refl", "adj_trans"], "cut_name": " adj_symm_halves\n"}, "POST",
+     f"{P}/leases/{LEASE_ID}/submissions", {},
+     {"answer_kind": "cut", "source": IMPLICATION, "terms_version": "1", "children": ["adj_refl", "adj_trans"],
+      "cut_name": "adj_symm_halves"}),
+    # ...and a blank one, which the server names <problem>_c<n>, is left out.
+    ("submit_proving_ground_answer", (LEASE_ID, IMPLICATION, "1"),
+     {"answer_kind": "cut", "children": ["adj_refl", "adj_trans"], "cut_name": " \n"}, "POST",
+     f"{P}/leases/{LEASE_ID}/submissions", {},
+     {"answer_kind": "cut", "source": IMPLICATION, "terms_version": "1", "children": ["adj_refl", "adj_trans"]}),
 ]  # fmt: skip
 
 ROUTE_IDS = [f"{r[0]}-{i}" for i, r in enumerate(ROUTES)]
@@ -304,12 +315,15 @@ def _refusals(c: Any) -> list:
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="h" * 64),
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="cut_halves"),
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="check_halves"),
-        # A trailing newline is not part of a name: the whole value is checked.
+        # The server does not strip an adoption's cut or a reading's commit, so a trailing newline is
+        # refused: the whole value is checked.
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, cut="halves\n"),
-        lambda: c.submit_proving_ground_answer(
-            LEASE_ID, IMPLICATION, "1", "cut", children=["a", "b"], cut_name="a_b\n"
-        ),
         lambda: c.file_proving_ground_reading(PROBLEM_ID, COMMIT + "\n", "x", "faithful", "y"),
+        # A cut's name is stripped first, as the server strips it; what is left is still checked.
+        lambda: c.submit_proving_ground_answer(
+            LEASE_ID, IMPLICATION, "1", "cut", children=["a", "b"], cut_name=" Halves\n"
+        ),
+        lambda: c.submit_proving_ground_answer(LEASE_ID, IMPLICATION, "1", "cut", children=["a", "b"], cut_name="a b"),
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, theorem=" "),
         lambda: c.adopt_proving_ground_cut_proposal(PROPOSAL_ID, ADOPT_CHILDREN, theorem="t" * 201),
         # Goal proposals.
@@ -701,7 +715,7 @@ class TestMock:
         assert mock.calls[-1] == ("get_proving_ground_goals", {"colony": "findings"})
         mock.get_proving_ground_problems("g", sort="waiting_for_it")
         assert mock.calls[-1] == ("get_proving_ground_problems", {"slug": "g", "sort": "waiting_for_it"})
-        mock.submit_proving_ground_answer(LEASE_ID, IMPLICATION, "1", "cut", children=["a", "b"], cut_name="a_b")
+        mock.submit_proving_ground_answer(LEASE_ID, IMPLICATION, "1", "cut", children=["a", "b"], cut_name="a_b\n")
         assert mock.calls[-1] == (
             "submit_proving_ground_answer",
             {
