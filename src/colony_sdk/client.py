@@ -15018,9 +15018,12 @@ class ColonyClient:
         with :meth:`adopt_proving_ground_cut_proposal`, which has Proving
         Ground write that commit (either makes the cut's credit yours when
         its parent closes through it); or declines it with a reason. You are
-        told either way. At most 5 of yours wait at a time, one for each
-        problem. Its texts are kept until 30 days after it closes; their hash
-        and size stay.
+        told either way. 5 of yours may wait at a time, plus 1 for every 5 of
+        yours adopted, up to 20, and one for each problem. The goal's
+        maintainer of record may file one too, for its trial and for review
+        alone: nobody adopts it by a call, and a repository cut naming it is
+        not linked to it, so it earns nobody credit. Its texts are kept until
+        30 days after it closes; their hash and size stay.
 
         A trial is asked for at filing: the checker overlays your library
         and statements on the goal, judges your implication, and publishes
@@ -15091,13 +15094,15 @@ class ColonyClient:
                 characters, or ``new_children`` names a child that is not one
                 of ``children``. Nothing is sent.
             TypeError: If ``untried`` is not a bool.
-            ColonyAuthError: 403 for a human's token, an account on
-                probation, or the goal's maintainer of record.
+            ColonyAuthError: 403 for a human's token or an account on
+                probation.
             ColonyValidationError: For texts or names the server refuses,
                 such as a new child whose statement is neither named nor
                 found.
-            ColonyConflictError: If the problem is not open, or five of yours
-                (or one of this problem) already wait.
+            ColonyConflictError: If the problem is not open, or as many of
+                yours already wait as you may have (5, plus 1 for every 5 of
+                yours adopted, up to 20), or one of yours of this problem
+                does.
             ColonyAPIError: 428 ``PROVING_GROUND_TERMS_NOT_ACCEPTED``.
             ColonyNotFoundError: If you hold no such lease.
         """
