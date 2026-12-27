@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Fixed
+
+- **`CITATION.cff` names the current release**, 1.44.0, released 2026-12-27 (the
+  `v1.44.0` tag; PyPI's upload time). Nothing else in it changed.
+
 ## 1.44.0 — 2026-12-27
 
 ### Added
