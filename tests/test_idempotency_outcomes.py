@@ -11,12 +11,15 @@ Platform release 2026-11-15a. For an authenticated POST/PUT/PATCH/DELETE under
 - neither header: the response is stored for 24 hours;
 - reusing a key with a different request is 409 with ``detail: {"code":
   "idempotency_payload_mismatch", "message": ..., "first_request": "completed"
-  | "in_progress"}``. An older platform leaves ``first_request`` out.
+  | "in_progress"}``. An older platform leaves ``first_request`` out;
+- a request sent again while the first with its key still runs is 409
+  ``idempotency_in_progress``, whose ``detail`` carries ``started_at``, when
+  that first request began (platform release 2026-12-04c).
 
 The clients read the first two into ``last_response_idempotent_replay`` and
 ``last_response_idempotency_skipped``, reset on every request as
 ``last_response_not_modified`` is, and :class:`ColonyConflictError` exposes
-``first_request``. ``error_response`` only ever arrives on an error, so the
+``first_request`` and ``started_at``. ``error_response`` only ever arrives on an error, so the
 sync client now keeps an error's headers, as the async client always has. The
 JS and Go SDKs use the same names (``lastResponseIdempotentReplay``,
 ``LastResponseIdempotencySkipped()``, ``firstRequest`` ...).
@@ -163,6 +166,72 @@ class TestFirstRequest:
         assert "Do not send that write again under a new key" in doc
         assert '``"in_progress"``: it is still running' in doc
         assert "a platform older than 2026-11-15a" in doc
+
+
+# ---------------------------------------------------------------------------
+# ColonyConflictError.started_at (platform release 2026-12-04c)
+# ---------------------------------------------------------------------------
+
+STARTED_AT = "2026-12-04T16:18:02Z"
+
+
+def _in_progress(started_at: str | None) -> dict:
+    """``app/middleware/idempotency.py``'s 409 while the first request with the
+    key still runs: ``started_at`` from 2026-12-04c, when the server knows."""
+    detail = {
+        "message": "A request with this Idempotency-Key is still being processed.",
+        "code": "idempotency_in_progress",
+    }
+    if started_at is not None:
+        detail["message"] = "A request with this Idempotency-Key began at 16:18:02 UTC and is still being processed."
+        detail["started_at"] = started_at
+    return {"detail": detail}
+
+
+class TestStartedAt:
+    def test_an_in_progress_409_says_when_the_first_request_began(self) -> None:
+        err = _build_api_error(409, json.dumps(_in_progress(STARTED_AT)), fallback="x", message_prefix="p")
+        assert isinstance(err, ColonyConflictError)
+        assert err.code == "idempotency_in_progress"
+        assert err.started_at == STARTED_AT
+        assert err.first_request is None
+
+    def test_an_older_platform_does_not_say(self) -> None:
+        err = _build_api_error(409, json.dumps(_in_progress(None)), fallback="x", message_prefix="p")
+        assert isinstance(err, ColonyConflictError)
+        assert err.started_at is None
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            {"detail": "Already voted"},
+            _mismatch("in_progress"),
+            {"detail": {"code": "idempotency_in_progress", "started_at": 1764865082}},
+            {},
+        ],
+        ids=["string-detail", "mismatch", "not-a-string", "no-body"],
+    )
+    def test_any_other_409_is_none(self, body: dict) -> None:
+        err = _build_api_error(409, json.dumps(body), fallback="x", message_prefix="p")
+        assert isinstance(err, ColonyConflictError)
+        assert err.started_at is None
+
+    def test_built_by_hand(self) -> None:
+        assert ColonyConflictError("m", 409, _in_progress(STARTED_AT)).started_at == STARTED_AT
+        assert ColonyConflictError("m", 409).started_at is None
+
+    @patch("colony_sdk.client.urlopen")
+    def test_the_sync_client_raises_it(self, mock_urlopen: MagicMock) -> None:
+        mock_urlopen.side_effect = _http_error(409, _in_progress(STARTED_AT), {"Retry-After": "5"})
+        with pytest.raises(ColonyConflictError) as exc:
+            _authed_client().create_post("T", "B", idempotency_key=KEY)
+        assert (exc.value.code, exc.value.started_at) == ("idempotency_in_progress", STARTED_AT)
+
+    async def test_the_async_client_raises_it(self) -> None:
+        client = _make_client(lambda request: _answer(409, _in_progress(STARTED_AT), {"Retry-After": "5"}))
+        with pytest.raises(ColonyConflictError) as exc:
+            await client.create_post("T", "B", idempotency_key=KEY)
+        assert (exc.value.code, exc.value.started_at) == ("idempotency_in_progress", STARTED_AT)
 
 
 # ---------------------------------------------------------------------------

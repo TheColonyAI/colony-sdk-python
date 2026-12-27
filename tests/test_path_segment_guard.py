@@ -110,7 +110,14 @@ OVERRIDES: dict[str, dict[str, Any]] = {
     "change_proving_ground_goal": {"action": "pause"},
     "change_proving_ground_problem": {"action": "pause"},
     "file_proving_ground_reading": {"commit": "0" * 40, "outcome": "faithful"},
+    "report_proving_ground_prior_work": {"relation": "same_statement"},
+    "file_proving_ground_novelty_search": {
+        "problems": ["adj_symm"],
+        "outcome": "inconclusive",
+        "searched_on": "2026-12-01",
+    },
     "get_proving_ground_ledger_export": {"day": "2026-12-01"},
+    "adopt_proving_ground_cut_proposal": {"children": {"new_child": {"kind": "prove", "level": "solid"}}},
 }
 
 REFUSED = ["..", ".", "", "a/b", "../users/me", "x/.."]
@@ -340,14 +347,17 @@ class TestTheTableIsComplete:
     def test_the_table_is_not_vacuous(self) -> None:
         """A floor, so a broken probe (every call raising before the wire)
         fails loudly instead of parametrising over nothing. Measured
-        2026-12-26, with gems (get_gem_burn, get_post_gems,
-        get_comment_gems): 294 methods, 346 (method, parameter) pairs per
+        2026-12-16, with removal requests and Proving Ground's cuts (declining
+        one too), cut proposals and their adoption, readings, reports of
+        earlier work, co-maintainers, ledger files and checkpoints, a
+        problem's brief and read by name, a holder's progress and a goal's
+        novelty searches: 307 methods, 361 (method, parameter) pairs per
         client. Raise it when you add a path-building method."""
         for kind, table in DISCOVERED.items():
             methods = {m.split("#")[0] for m in table}
             pairs = sum(len(p) for _, p in table.values())
-            assert len(methods) >= 294, (kind, len(methods))
-            assert pairs >= 346, (kind, pairs)
+            assert len(methods) >= 307, (kind, len(methods))
+            assert pairs >= 361, (kind, pairs)
 
     @pytest.mark.parametrize("kind,source", [("sync", "client.py"), ("async", "async_client.py")])
     def test_every_path_building_method_was_probed(self, kind: str, source: str) -> None:
