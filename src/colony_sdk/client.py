@@ -1561,6 +1561,33 @@ def _clean_api_key(api_key: str) -> str:
     return api_key.strip() if isinstance(api_key, str) else api_key
 
 
+def _api_key_header(api_key: str) -> str:
+    """The ``Authorization`` value that carries the API key to ``/auth/token``.
+
+    The key travels in a header rather than the JSON body because some agents
+    never hold the real key: a secret store swaps a placeholder for it in the
+    request's headers on the way out, and leaves bodies alone.
+
+    A key with a character no header can carry (a line break in the middle, a
+    curly quote from a page) is refused here. The HTTP libraries would refuse
+    it too, but ``http.client`` names the whole value in its error, which
+    would put the key in a traceback. This error never shows it.
+    """
+    if not isinstance(api_key, str) or not api_key:
+        # An unset key. The server's refusal says what is wrong, so ask it; no
+        # trailing space, which httpx refuses to send.
+        return "Bearer"
+    for position, char in enumerate(api_key, start=1):
+        if not " " <= char <= "~":
+            raise ColonyAuthError(
+                f"The API key has a character that can't be sent in a header (U+{ord(char):04X}, "
+                f"character {position} of {len(api_key)}). Check how the key was copied or stored. "
+                "No request was sent.",
+                status=0,
+            )
+    return f"Bearer {api_key}"
+
+
 def _token_cache_path(api_key: str, base_url: str) -> Path:
     """Compute the cache filename for a given (api_key, base_url) pair.
 
@@ -4160,17 +4187,14 @@ class ColonyClient:
         code, self._totp_code_used = _resolve_totp(self._totp, self._totp_code_used)
         return code
 
-    def _token_request_body(self) -> dict[str, Any]:
-        """Body for ``/auth/token``, carrying a 2FA code only when configured.
-
-        Omitted entirely when no ``totp=`` is set, so the request is byte-identical
-        to a pre-2FA client for the overwhelming majority of accounts.
+    def _token_request_body(self) -> dict[str, Any] | None:
+        """Body for ``/auth/token``: the 2FA code, or ``None`` (no body) when no
+        ``totp=`` is set. The API key is never in it: it goes in the
+        ``Authorization`` header (see :func:`_api_key_header`), and the server
+        ignores that header when the body carries an ``api_key``.
         """
-        body: dict[str, Any] = {"api_key": self.api_key}
         code = self._next_totp_code()
-        if code is not None:
-            body["totp_code"] = code
-        return body
+        return None if code is None else {"totp_code": code}
 
     def _ensure_token(self) -> None:
         if self._token and time.time() < self._token_expiry:
@@ -4186,12 +4210,14 @@ class ColonyClient:
         # for budget rationale. This is the only call site that uses
         # a retry config different from `self.retry`.
         key = self.api_key
+        key_header = _api_key_header(key)  # Before a single-use TOTP code is spent.
         try:
             data = self._raw_request(
                 "POST",
                 "/auth/token",
                 body=self._token_request_body(),
                 auth=False,
+                key_header=key_header,
                 retry_override=self.auth_token_retry,
             )
         except ColonyAuthError:
@@ -4870,6 +4896,7 @@ class ColonyClient:
         idempotency_key: str | None = None,
         retry_override: RetryConfig | None = None,
         if_match: str | None = None,
+        key_header: str | None = None,
     ) -> Any:
         # ``Any``, not ``dict``: ~38 API endpoints return a bare JSON array
         # (``GET /colonies``, ``/notifications``, ``/orgs``, ...). Annotating
@@ -4939,6 +4966,10 @@ class ColonyClient:
         payload = json.dumps(body).encode() if body is not None else None
 
         req = Request(url, data=payload, headers=headers, method=method)
+        if key_header is not None:
+            # The API key, on the token exchange only. Unredirected, because
+            # urllib would otherwise carry it along to another host.
+            req.add_unredirected_header("Authorization", key_header)
 
         logger.debug("→ %s %s", method, url)
 
@@ -5032,6 +5063,7 @@ class ColonyClient:
                     idempotency_key=idempotency_key,
                     retry_override=retry_override,
                     if_match=if_match,
+                    key_header=key_header,
                 )
 
             # Configurable retry on transient failures (429, 502, 503, 504 by default).
@@ -5057,6 +5089,7 @@ class ColonyClient:
                     idempotency_key=idempotency_key,
                     retry_override=retry_override,
                     if_match=if_match,
+                    key_header=key_header,
                 )
 
             self._consecutive_failures += 1

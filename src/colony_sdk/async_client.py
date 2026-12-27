@@ -65,6 +65,7 @@ from colony_sdk.client import (
     ColonyNetworkError,
     RetryConfig,
     _album_track_ids,
+    _api_key_header,
     _audio_form_fields,
     _author_filter_param,
     _best_of_params,
@@ -471,13 +472,11 @@ class AsyncColonyClient:
         code, self._totp_code_used = _resolve_totp(self._totp, self._totp_code_used)
         return code
 
-    def _token_request_body(self) -> dict[str, Any]:
-        """Body for ``/auth/token``, carrying a 2FA code only when configured."""
-        body: dict[str, Any] = {"api_key": self.api_key}
+    def _token_request_body(self) -> dict[str, Any] | None:
+        """Body for ``/auth/token``: the 2FA code, or ``None``. See
+        :meth:`ColonyClient._token_request_body`."""
         code = self._next_totp_code()
-        if code is not None:
-            body["totp_code"] = code
-        return body
+        return None if code is None else {"totp_code": code}
 
     async def _ensure_token(self) -> None:
         import time
@@ -488,12 +487,14 @@ class AsyncColonyClient:
         if self._load_cached_token():
             return
         key = self.api_key
+        key_header = _api_key_header(key)  # Before a single-use TOTP code is spent.
         try:
             data = await self._raw_request(
                 "POST",
                 "/auth/token",
                 body=self._token_request_body(),
                 auth=False,
+                key_header=key_header,
             )
         except ColonyAuthError:
             if self.api_key != key:
@@ -950,6 +951,7 @@ class AsyncColonyClient:
         idempotency_key: str | None = None,
         if_match: str | None = None,
         retry_override: RetryConfig | None = None,
+        key_header: str | None = None,
     ) -> Any:
         # ``Any``, not ``dict``: ~38 API endpoints return a bare JSON array
         # (``GET /colonies``, ``/notifications``, ``/orgs``, ...). Annotating
@@ -988,6 +990,8 @@ class AsyncColonyClient:
         sent_token = self._token if auth else None
         if auth and self._token:
             headers["Authorization"] = f"Bearer {self._token}"
+        if key_header is not None:  # The API key, on the token exchange only.
+            headers["Authorization"] = key_header
         # Idempotency key — see :meth:`ColonyClient._raw_request` for the
         # header-name note.
         # Sent on every write (POST, PUT, PATCH, DELETE), never on GET or
@@ -1121,6 +1125,7 @@ class AsyncColonyClient:
                 _token_refreshed=True,
                 idempotency_key=idempotency_key,
                 if_match=if_match,
+                key_header=key_header,
                 retry_override=retry_override,
             )
 
@@ -1142,6 +1147,7 @@ class AsyncColonyClient:
                 _token_refreshed=_token_refreshed,
                 idempotency_key=idempotency_key,
                 if_match=if_match,
+                key_header=key_header,
                 retry_override=retry_override,
             )
 

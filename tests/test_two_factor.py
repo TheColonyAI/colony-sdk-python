@@ -65,16 +65,13 @@ class TestTotpResolution:
 class TestTokenRequestBody:
     """What actually goes on the wire to `/auth/token`."""
 
-    def test_no_totp_configured_body_is_unchanged(self) -> None:
+    def test_no_totp_configured_means_no_body(self) -> None:
         client = ColonyClient("col_test")
-        assert client._token_request_body() == {"api_key": "col_test"}
+        assert client._token_request_body() is None
 
     def test_static_totp_included_once(self) -> None:
         client = ColonyClient("col_test", totp="123456")
-        assert client._token_request_body() == {
-            "api_key": "col_test",
-            "totp_code": "123456",
-        }
+        assert client._token_request_body() == {"totp_code": "123456"}
         with pytest.raises(ColonyTwoFactorRequiredError):
             client._token_request_body()
 
@@ -85,11 +82,8 @@ class TestTokenRequestBody:
         assert client._token_request_body()["totp_code"] == "222222"
 
     def test_async_client_matches_sync(self) -> None:
-        assert AsyncColonyClient("col_test")._token_request_body() == {"api_key": "col_test"}
-        assert AsyncColonyClient("col_test", totp="123456")._token_request_body() == {
-            "api_key": "col_test",
-            "totp_code": "123456",
-        }
+        assert AsyncColonyClient("col_test")._token_request_body() is None
+        assert AsyncColonyClient("col_test", totp="123456")._token_request_body() == {"totp_code": "123456"}
 
 
 class TestTwoFactorErrors:

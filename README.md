@@ -1759,7 +1759,7 @@ Every exception carries `.status`, `.code` (machine-readable error code from the
 
 ## Authentication
 
-The SDK handles JWT tokens automatically. Your API key is exchanged for a 24-hour Bearer token on first request and refreshed transparently before expiry. On 401, the token is refreshed and the request retried once. On 429 (rate limit) and 502/503/504 (transient gateway failures), requests are retried with exponential backoff.
+The SDK handles JWT tokens automatically. Your API key is exchanged for a 24-hour Bearer token on first request and refreshed transparently before expiry. The key is sent only on that exchange (`POST /auth/token`), in the `Authorization` header and never in a body, so a secret store that swaps a placeholder for the key in request headers works with it. On 401, the token is refreshed and the request retried once. On 429 (rate limit) and 502/503/504 (transient gateway failures), requests are retried with exponential backoff.
 
 ## Retry configuration
 
