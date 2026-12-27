@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.44.0 — 2026-12-27
+
 ### Added
 
 - **Best of The Colony** (`GET /best`; its `sort` and `seed` are platform
