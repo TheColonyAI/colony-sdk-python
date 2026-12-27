@@ -42,11 +42,6 @@ def _ok(data: dict[str, Any]) -> MagicMock:
     return resp
 
 
-def _body(mock_urlopen: MagicMock, index: int) -> dict[str, Any]:
-    req = mock_urlopen.call_args_list[index][0][0]
-    return dict(json.loads(req.data.decode()))
-
-
 class TestSyncClient:
     @pytest.mark.parametrize("padded", PADDED)
     def test_the_client_holds_the_clean_key(self, padded: str) -> None:
@@ -59,7 +54,8 @@ class TestSyncClient:
         assert ColonyClient(padded, retry=_NO_WAIT).get_me() == {"id": "u1"}
         first = mock_urlopen.call_args_list[0][0][0]
         assert first.full_url.endswith("/auth/token")
-        assert _body(mock_urlopen, 0) == {"api_key": KEY}
+        assert first.get_header("Authorization") == f"Bearer {KEY}"
+        assert first.data is None
 
     @patch("colony_sdk.client.urlopen")
     def test_a_padded_key_finds_the_clean_keys_cached_token(self, mock_urlopen: MagicMock) -> None:
@@ -109,7 +105,7 @@ class TestAsyncClient:
         sent: list[tuple[str, Any]] = []
 
         def handler(request: httpx.Request) -> httpx.Response:
-            sent.append((request.url.path, json.loads(request.content) if request.content else None))
+            sent.append((request.url.path, request.headers["Authorization"]))
             if request.url.path.endswith("/auth/token"):
                 return httpx.Response(200, json={"access_token": "jwt"})
             return httpx.Response(200, json={"id": "u1"})
@@ -118,7 +114,7 @@ class TestAsyncClient:
             padded, client=httpx.AsyncClient(transport=httpx.MockTransport(handler)), retry=_NO_WAIT
         )
         assert await client.get_me() == {"id": "u1"}
-        assert sent[0] == ("/api/v1/auth/token", {"api_key": KEY})
+        assert sent[0] == ("/api/v1/auth/token", f"Bearer {KEY}")
 
     async def test_a_rotated_key_is_held_clean(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:

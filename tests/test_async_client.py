@@ -116,7 +116,8 @@ class TestAuth:
 
         assert len(calls) == 2
         assert calls[0].url.path == "/api/v1/auth/token"
-        assert json.loads(calls[0].content) == {"api_key": "col_mykey"}
+        assert calls[0].headers["Authorization"] == "Bearer col_mykey"
+        assert calls[0].content == b""
         assert client._token == "jwt-async"
 
     async def test_token_reused_on_subsequent_requests(self) -> None:

@@ -202,7 +202,7 @@ class TestAnExchangeOverlappingARotation:
 
         mock_urlopen.side_effect = answer
         assert client.get_me() == {"id": "u1"}
-        assert sent == [(f"{BASE}/auth/token", None), (f"{BASE}/users/me", "Bearer stand-in-jwt")]
+        assert sent == [(f"{BASE}/auth/token", "Bearer col_test"), (f"{BASE}/users/me", "Bearer stand-in-jwt")]
         assert client._token == "stand-in-jwt"
 
     @pytest.mark.parametrize("exchange_refused", [False, True], ids=["answered", "refused"])
@@ -222,7 +222,7 @@ class TestAnExchangeOverlappingARotation:
 
         client = AsyncColonyClient("col_test", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
         assert await client.get_me() == {"id": "u1"}
-        assert sent == [(f"{BASE}/auth/token", None), (f"{BASE}/users/me", "Bearer stand-in-jwt")]
+        assert sent == [(f"{BASE}/auth/token", "Bearer col_test"), (f"{BASE}/users/me", "Bearer stand-in-jwt")]
         assert client._token == "stand-in-jwt"
 
     @patch("colony_sdk.client.urlopen")

@@ -97,8 +97,8 @@ class TestAuth:
         auth_req = mock_urlopen.call_args_list[0][0][0]
         assert auth_req.get_method() == "POST"
         assert auth_req.full_url == f"{BASE}/auth/token"
-        auth_body = json.loads(auth_req.data.decode())
-        assert auth_body == {"api_key": "col_mykey"}
+        assert auth_req.get_header("Authorization") == "Bearer col_mykey"
+        assert auth_req.data is None
 
         assert client._token == "jwt-123"
 
