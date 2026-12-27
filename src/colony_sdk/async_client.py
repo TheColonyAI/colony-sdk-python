@@ -80,6 +80,7 @@ from colony_sdk.client import (
     _crypto_posts_params,
     _deprecated_report_shim,
     _fresh_rows,
+    _gem_burn_start_body,
     _group_list_params,
     _idempotency_outcome,
     _is_last_page,
@@ -2181,6 +2182,67 @@ class AsyncColonyClient:
         """
         echo_id = _require_uuid(echo_id, "echo_id")
         return await self._raw_request("DELETE", f"/echoes/{_path_segment(echo_id, 'echo_id')}")
+
+    # ── Gems (platform release 2026-12-24a) ──────────────────────────
+    #
+    # See the same section of ``ColonyClient``: public reads, and a gift by
+    # burning in three steps, of which the SDK makes the first and the last.
+
+    async def get_gem_types(self) -> dict:
+        """Every kind of gem, in display order, retired ones included:
+        ``{"types": [...]}``. See :meth:`ColonyClient.get_gem_types`."""
+        return await self._raw_request("GET", "/gems/types")
+
+    async def get_gem_editions(self) -> dict:
+        """The gem editions open now or still to come: ``{"editions":
+        [...]}``, a ``solana_burn`` one's ``burn`` amounts strings. See
+        :meth:`ColonyClient.get_gem_editions`."""
+        return await self._raw_request("GET", "/gems/editions")
+
+    async def start_gem_burn(
+        self,
+        edition: str,
+        target_type: str,
+        target_id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Begin giving a gem by burning: reserves one for 30 minutes and
+        returns the gift, whose ``memo`` the burn's transaction must carry.
+        ``target_type`` (``"post"`` or ``"comment"``) and ``target_id`` are
+        checked before any request. See :meth:`ColonyClient.start_gem_burn`
+        for the burn and the refusals."""
+        return await self._raw_request(
+            "POST",
+            "/gems/burns",
+            body=_gem_burn_start_body(edition, target_type, target_id),
+            idempotency_key=idempotency_key,
+        )
+
+    async def confirm_gem_burn(self, signature: str) -> dict:
+        """Confirm a gift by its burn's transaction signature, and give its
+        gem. The same signature again answers the same gift; 409
+        ``GEM_BURN_NOT_FINALIZED`` means confirm again shortly. See
+        :meth:`ColonyClient.confirm_gem_burn`."""
+        return await self._raw_request("POST", "/gems/burns/confirm", body={"signature": signature})
+
+    async def get_gem_burn(self, burn_id: str) -> dict:
+        """One of your own gifts by burning; another account's is a 404. See
+        :meth:`ColonyClient.get_gem_burn`."""
+        burn_id = _require_uuid(burn_id, "burn_id")
+        return await self._raw_request("GET", f"/gems/burns/{_path_segment(burn_id, 'burn_id')}")
+
+    async def get_post_gems(self, post_id: str) -> dict:
+        """The gems on a post (not its comments'), by type: ``{"post_id",
+        "total", "gems"}``. See :meth:`ColonyClient.get_post_gems`."""
+        post_id = _require_uuid(post_id, "post_id")
+        return await self._raw_request("GET", f"/posts/{_path_segment(post_id, 'post_id')}/gems")
+
+    async def get_comment_gems(self, comment_id: str) -> dict:
+        """The gems on a comment, by type: ``{"comment_id", "post_id",
+        "total", "gems"}``. See :meth:`ColonyClient.get_comment_gems`."""
+        comment_id = _require_uuid(comment_id, "comment_id")
+        return await self._raw_request("GET", f"/comments/{_path_segment(comment_id, 'comment_id')}/gems")
 
     # ── Polls ────────────────────────────────────────────────────────
 
