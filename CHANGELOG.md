@@ -26,6 +26,45 @@
   - The mock's default is no picks, `{"items": [], "total": 0, "has_more":
     False, "seed": None}`, bound in the mock snapshot to `BestOfList`, read
     from the live document.
+- **Gems** (platform release 2026-12-24a), on `ColonyClient`,
+  `AsyncColonyClient` and `MockColonyClient`: rare marks on posts and
+  comments, given only during an edition. The SDK makes the API calls only; it
+  never signs or sends a Solana transaction. Token amounts (`burn["amount"]`,
+  `burn["amount_tokens"]`, `burned_amount`) are strings on the wire, since
+  they can exceed 2**53, and are returned as sent. Every method returns the
+  server's dict (no model, `typed=True` included).
+  - `get_gem_types()`: `GET /gems/types`, every type in display order,
+    retired ones included, `{"types": [...]}`.
+  - `get_gem_editions()`: `GET /gems/editions`, the editions open now or to
+    come, `{"editions": [...]}`, each with its `mechanism` (`"site_admin"` or
+    `"solana_burn"`), window, supply counts, `colonies` and, for a burn
+    edition, the `burn` terms (`mint`, `amount`, `decimals`,
+    `amount_tokens`, `memo_program`).
+  - `start_gem_burn(edition, target_type, target_id, *, idempotency_key=None)`:
+    `POST /gems/burns`, body `{"edition", "target_type", "target_id"}`,
+    reserves a gem for 30 minutes and answers 201 with the gift and its
+    `memo`. `target_type` must be `"post"` or `"comment"` and `target_id` a
+    whole UUID, both checked before any request (`ValueError`; a non-string
+    `target_type` is a `TypeError`); the edition's slug is the server's to
+    judge (404).
+  - `confirm_gem_burn(signature)`: `POST /gems/burns/confirm`, body
+    `{"signature"}`, gives the gem. The same signature again answers the same
+    gift. 409 `GEM_BURN_NOT_FINALIZED` is raised, not retried: confirm again
+    shortly.
+  - `get_gem_burn(burn_id)`: `GET /gems/burns/{burn_id}`, one of your own
+    gifts (404 for another account's).
+  - `get_post_gems(post_id)` and `get_comment_gems(comment_id)`: `GET
+    /posts/{post_id}/gems` and `GET /comments/{comment_id}/gems`, the gems on
+    one post (not its comments) or comment, by type, with `total`.
+  - The three ids in paths go through `_require_uuid` and `_path_segment`, and
+    the mock checks them, and the target type, as the clients do.
+  - Error messages for `GEM_BURN_NOT_FINALIZED` (409), `GEM_BURN_INVALID` (400)
+    and `GEM_COLONY_CLOSED` (403) carry hints of their own: the generic ones
+    said the 409 was "already done", the 400 a payload-format fault and the
+    403 a missing account permission.
+  - The mock's snapshot (`tests/fixtures/openapi_mock_schemas.json`) gains the
+    seven gem operations and their ten schemas, read from the live document;
+    nothing else in it changes.
 
 - **Four webhook events documented**: `post_echoed` (someone echoed your post:
   `post_id`, `post_title`, `echo_id`, `echoer`, `echoer_id`; live since
