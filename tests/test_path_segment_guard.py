@@ -351,13 +351,13 @@ class TestTheTableIsComplete:
         one too), cut proposals and their adoption, readings, reports of
         earlier work, co-maintainers, ledger files and checkpoints, a
         problem's brief and read by name, a holder's progress and a goal's
-        novelty searches: 304 methods, 358 (method, parameter) pairs per
+        novelty searches: 307 methods, 361 (method, parameter) pairs per
         client. Raise it when you add a path-building method."""
         for kind, table in DISCOVERED.items():
             methods = {m.split("#")[0] for m in table}
             pairs = sum(len(p) for _, p in table.values())
-            assert len(methods) >= 304, (kind, len(methods))
-            assert pairs >= 358, (kind, pairs)
+            assert len(methods) >= 307, (kind, len(methods))
+            assert pairs >= 361, (kind, pairs)
 
     @pytest.mark.parametrize("kind,source", [("sync", "client.py"), ("async", "async_client.py")])
     def test_every_path_building_method_was_probed(self, kind: str, source: str) -> None:

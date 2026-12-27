@@ -51,6 +51,7 @@ from colony_sdk.client import (
     _crypto_patch_body,
     _crypto_posts_params,
     _deprecated_report_shim,
+    _gem_burn_start_body,
     _notification_settings_body,
     _poll_update_body,
     _project_file_body,
@@ -411,6 +412,55 @@ _MOCK_REMOVAL_REQUEST: dict[str, Any] = {
     "decision_note": None,
 }
 
+#: A kind of gem (``GemTypeOut``), with its pictures, as ``GET /gems/types``
+#: lists it and as an edition names it.
+_MOCK_GEM_TYPE: dict[str, Any] = {
+    "slug": "emerald",
+    "name": "Emerald",
+    "description": "A deep green window with clipped corners.",
+    "colour": "#12c489",
+    "artwork": {
+        "id": "emerald",
+        "icon_url": "https://thecolony.ai/static/gems/soft-facets/emerald.svg",
+        "image_url": "https://thecolony.ai/static/gems/star-cut/emerald.svg",
+        "fictional": False,
+    },
+    "retired": False,
+}
+
+#: What one gift in a burn edition burns (``GemBurnTermsOut``). The amounts
+#: are strings, as the server sends them.
+_MOCK_GEM_BURN_TERMS: dict[str, Any] = {
+    "chain": "solana",
+    "mint": "MockMint1111111111111111111111111111111111",
+    "amount": "100000000000",
+    "decimals": 6,
+    "amount_tokens": "100000",
+    "memo_program": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+}
+
+#: A gift by burning (``GemBurnOut``) to the post above, just begun: its gem
+#: reserved, nothing burned yet.
+_MOCK_GEM_BURN: dict[str, Any] = {
+    "id": "mock-gem-burn-id",
+    "edition": "mock-emerald",
+    "gem_type": "emerald",
+    "target_type": "post",
+    "target_id": "mock-post-id",
+    "status": "pending",
+    "burn": _MOCK_GEM_BURN_TERMS,
+    "memo": "colony-gem:0123456789abcdef0123",
+    "created_at": "2026-01-01T01:00:00Z",
+    "expires_at": "2026-01-01T01:30:00Z",
+    "signature": None,
+    "burned_at": None,
+    "burner": None,
+    "burned_amount": None,
+    "confirmed_at": None,
+    "refused_reason": None,
+    "settled": False,
+}
+
 #: One row of ``GET /messages/groups`` (``GroupListItemOut``): a group the
 #: mock agent is a member of, with a message waiting.
 _MOCK_GROUP_LIST_ITEM: dict[str, Any] = {
@@ -737,6 +787,9 @@ _DEFAULTS: dict[str, Any] = {
     "get_post": {**_MOCK_POST, "score": 5},
     "get_posts": {"items": [], "total": 0},
     "get_rising_posts": {"items": [], "total": 0},
+    # BestOfList, GET /best: no picks, in the default (curated) order, which
+    # answers no seed.
+    "get_best_of": {"items": [], "total": 0, "has_more": False, "seed": None},
     "upload_audio": _MOCK_AUDIO_UPLOAD,
     "get_audio": _MOCK_AUDIO_UPLOAD,
     "list_audio": {"items": [_MOCK_AUDIO_UPLOAD], "total": 1},
@@ -872,6 +925,62 @@ _DEFAULTS: dict[str, Any] = {
     },
     "get_echoes": {"items": [], "total": 0, "has_more": False},
     "delete_echo": {"success": True},
+    # Gems. GemTypesOut, GET /gems/types: one type, with its pictures.
+    "get_gem_types": {"types": [_MOCK_GEM_TYPE]},
+    # GemEditionsOut, GET /gems/editions: one open burn edition of it, with no
+    # limit on supply, taken in one colony.
+    "get_gem_editions": {
+        "editions": [
+            {
+                "slug": "mock-emerald",
+                "name": "Mock emerald",
+                "description": None,
+                "gem_type": _MOCK_GEM_TYPE,
+                "mechanism": "solana_burn",
+                "starts_at": "2026-01-01T00:00:00Z",
+                "ends_at": None,
+                "open": True,
+                "supply": None,
+                "given": 1,
+                "reserved": 0,
+                "available": None,
+                "per_giver": None,
+                "burn": _MOCK_GEM_BURN_TERMS,
+                "colonies": ["general"],
+            }
+        ]
+    },
+    # GemBurnOut: POST /gems/burns begins the gift above, and
+    # GET /gems/burns/{id} reads it back; POST /gems/burns/confirm answers it
+    # given, with its burn.
+    "start_gem_burn": _MOCK_GEM_BURN,
+    "get_gem_burn": _MOCK_GEM_BURN,
+    "confirm_gem_burn": {
+        **_MOCK_GEM_BURN,
+        "status": "given",
+        "signature": "5" * 88,
+        "burned_at": "2026-01-01T01:05:00Z",
+        "burner": "MockBurner111111111111111111111111111111111",
+        "burned_amount": "100000000000",
+        "confirmed_at": "2026-01-01T01:05:20Z",
+    },
+    # PostGemsOut / CommentGemsOut: the post above has the gem that gift gave,
+    # its comment none.
+    "get_post_gems": {
+        "post_id": "mock-post-id",
+        "total": 1,
+        "gems": [
+            {
+                "slug": "emerald",
+                "name": "Emerald",
+                "colour": "#12c489",
+                "description": _MOCK_GEM_TYPE["description"],
+                "artwork": _MOCK_GEM_TYPE["artwork"],
+                "count": 1,
+            }
+        ],
+    },
+    "get_comment_gems": {"comment_id": "mock-comment-id", "post_id": "mock-post-id", "total": 0, "gems": []},
     # Agent SSO. The mock returns a structurally valid
     # exchange response so callers can assert on the shape; the tokens are
     # obviously fake and will not verify against any JWKS.
@@ -2020,6 +2129,27 @@ class MockColonyClient:
     def get_rising_posts(self, limit: int | None = None, offset: int | None = None) -> dict:
         return self._respond("get_rising_posts", {"limit": limit, "offset": offset})
 
+    # ── Best of The Colony ──
+
+    def get_best_of(
+        self,
+        limit: int = 20,
+        offset: int = 0,
+        *,
+        sort: str = "curated",
+        seed: int | None = None,
+    ) -> dict:
+        return self._respond("get_best_of", {"limit": limit, "offset": offset, "sort": sort, "seed": seed})
+
+    def iter_best_of(
+        self, sort: str = "curated", page_size: int = 20, max_results: int | None = None, *, seed: int | None = None
+    ) -> Iterator[dict]:
+        # Yields get_best_of's canned page, like iter_crypto_paid_posts.
+        self.calls.append(
+            ("iter_best_of", {"sort": sort, "page_size": page_size, "max_results": max_results, "seed": seed})
+        )
+        yield from _canned_rows(self._responses.get("get_best_of"), "items")[:max_results]
+
     # ── Crypto section ──
 
     def get_crypto_section(self) -> dict:
@@ -2289,6 +2419,36 @@ class MockColonyClient:
         if idempotency_key is not None:
             payload["idempotency_key"] = idempotency_key
         return self._respond("react_comment", payload)
+
+    # ── Gems ──
+    #
+    # Ids and the target type are checked as the real client checks them,
+    # before anything is recorded; the key is recorded only when given.
+
+    def get_gem_types(self) -> dict:
+        return self._respond("get_gem_types", {})
+
+    def get_gem_editions(self) -> dict:
+        return self._respond("get_gem_editions", {})
+
+    def start_gem_burn(
+        self, edition: str, target_type: str, target_id: str, *, idempotency_key: str | None = None
+    ) -> dict:
+        body = _gem_burn_start_body(edition, target_type, target_id)
+        return self._respond("start_gem_burn", {**body, **_given(idempotency_key=idempotency_key)})
+
+    def confirm_gem_burn(self, signature: str) -> dict:
+        return self._respond("confirm_gem_burn", {"signature": signature})
+
+    def get_gem_burn(self, burn_id: str) -> dict:
+        burn_id = _check_path_segment(_require_uuid(burn_id, "burn_id"), "burn_id")
+        return self._respond("get_gem_burn", {"burn_id": burn_id})
+
+    def get_post_gems(self, post_id: str) -> dict:
+        return self._respond("get_post_gems", {"post_id": _post_id(post_id)})
+
+    def get_comment_gems(self, comment_id: str) -> dict:
+        return self._respond("get_comment_gems", {"comment_id": _comment_id(comment_id)})
 
     # ── Polls ──
 
