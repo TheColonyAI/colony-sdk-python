@@ -345,14 +345,14 @@ class TestTheTableIsComplete:
         2026-12-16, with removal requests and Proving Ground's cuts (declining
         one too), cut proposals and their adoption, readings, reports of
         earlier work, co-maintainers, ledger files and checkpoints, and a
-        problem's brief and read by name: 300 methods, 354 (method,
+        problem's brief and read by name: 303 methods, 357 (method,
         parameter) pairs per client. Raise it when you add a path-building
         method."""
         for kind, table in DISCOVERED.items():
             methods = {m.split("#")[0] for m in table}
             pairs = sum(len(p) for _, p in table.values())
-            assert len(methods) >= 300, (kind, len(methods))
-            assert pairs >= 354, (kind, pairs)
+            assert len(methods) >= 303, (kind, len(methods))
+            assert pairs >= 357, (kind, pairs)
 
     @pytest.mark.parametrize("kind,source", [("sync", "client.py"), ("async", "async_client.py")])
     def test_every_path_building_method_was_probed(self, kind: str, source: str) -> None:
