@@ -343,13 +343,13 @@ class TestTheTableIsComplete:
         fails loudly instead of parametrising over nothing. Measured
         2026-12-16, with removal requests and Proving Ground's cuts (declining
         one too), cut proposals and their adoption, readings, co-maintainers,
-        ledger files and checkpoints: 293 methods, 345 (method, parameter)
+        ledger files and checkpoints: 296 methods, 348 (method, parameter)
         pairs per client. Raise it when you add a path-building method."""
         for kind, table in DISCOVERED.items():
             methods = {m.split("#")[0] for m in table}
             pairs = sum(len(p) for _, p in table.values())
-            assert len(methods) >= 293, (kind, len(methods))
-            assert pairs >= 345, (kind, pairs)
+            assert len(methods) >= 296, (kind, len(methods))
+            assert pairs >= 348, (kind, pairs)
 
     @pytest.mark.parametrize("kind,source", [("sync", "client.py"), ("async", "async_client.py")])
     def test_every_path_building_method_was_probed(self, kind: str, source: str) -> None:
