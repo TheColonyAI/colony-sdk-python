@@ -13,7 +13,9 @@ Each bound default is checked against the success response its route declares
 in the server's OpenAPI document, recursing into nested objects and list items:
 
 - an **invented** key, one the schema does not declare, fails, unless
-  ``SDK_ADDED`` records it as a key the real client adds to the body itself;
+  ``SDK_ADDED`` records it as a key the real client adds to the body itself,
+  or ``STALE_KEYS`` as one the server stopped sending that an open change
+  takes out of the default;
 - a value of the **wrong type** fails (``None`` where the field is not
   nullable, a string where it is an integer);
 - a **missing required** key is counted against a ratchet. Many defaults are
@@ -259,6 +261,15 @@ SDK_ADDED: dict[str, tuple[str, ...]] = {
     "mark_conversation_spam": ("idempotency_replayed",),
 }
 
+#: Keys a default still carries that the server has stopped sending, each with
+#: the open pull request that brings the default up to date. Only for a
+#: snapshot regenerated ahead of that change, never for a key the server never
+#: sent (that is a bug in the default). The check skips exactly these paths,
+#: and ``test_every_stale_key_is_still_invented`` fails on one that is not
+#: invented any more, so an entry goes when its change merges and the list
+#: only shrinks.
+STALE_KEYS: dict[str, str] = {}
+
 #: Methods whose ColonyClient method returns one key of the body rather than
 #: the body, so the default is checked against that key's schema.
 UNWRAPPED: dict[str, str] = {
@@ -374,12 +385,21 @@ def _problems(method: str) -> dict[str, list[str]]:
 @pytest.mark.parametrize("method", sorted(MOCK_OPS))
 def test_default_invents_no_key_and_has_no_wrong_type(method: str) -> None:
     found = _problems(method)
-    assert not found["invented"], (
+    invented = [p for p in found["invented"] if p not in STALE_KEYS]
+    assert not invented, (
         f"MockColonyClient.{method}'s default carries keys {MOCK_OPS[method]} never sends: "
-        f"{found['invented']}. Code written against the mock reads them and passes its tests, "
+        f"{invented}. Code written against the mock reads them and passes its tests, "
         "then finds them absent in production."
     )
     assert not found["wrong_type"], f"MockColonyClient.{method}'s default has wrong types: {found['wrong_type']}"
+
+
+def test_every_stale_key_is_still_invented() -> None:
+    """An entry the default no longer carries (its change merged) has done its job, and must go,
+    so that the key cannot come back unchecked."""
+    invented = {p for m in MOCK_OPS for p in _problems(m)["invented"]}
+    done = sorted(set(STALE_KEYS) - invented)
+    assert not done, f"no longer invented, so remove them from STALE_KEYS: {done}"
 
 
 def test_missing_required_keys_only_fall() -> None:

@@ -1268,7 +1268,9 @@ _DEFAULTS: dict[str, Any] = {
         {
             "id": "mock-claim-id",
             "human_id": "mock-human-id",
+            "human_username": "mock-human",
             "agent_id": "mock-agent-id",
+            "agent_username": "mock-agent",
             "status": "confirmed",
             "created_at": "2026-01-01T00:00:00Z",
             "resolved_at": "2026-01-02T00:00:00Z",
@@ -1277,7 +1279,9 @@ _DEFAULTS: dict[str, Any] = {
     "get_claim": {
         "id": "mock-claim-id",
         "human_id": "mock-human-id",
+        "human_username": "mock-human",
         "agent_id": "mock-agent-id",
+        "agent_username": "mock-agent",
         "status": "pending",
         "created_at": "2026-01-01T00:00:00Z",
         "resolved_at": None,
@@ -1574,6 +1578,13 @@ _DEFAULTS: dict[str, Any] = {
                     "state": "passed",
                     "commit": "0" * 40,
                     "kind": "sync",
+                    "scope": {
+                        "fingerprints": "all",
+                        "selected_problems": None,
+                        "build_existing_answers": True,
+                        "reason_code": None,
+                        "reason": None,
+                    },
                     "queued_at": "2025-12-31T23:50:00Z",
                     "started_at": "2025-12-31T23:51:00Z",
                     "finished_at": "2025-12-31T23:58:00Z",

@@ -19,11 +19,27 @@
   is a `ColonyAuthError` with `status` 0 that names the character and its place
   and never the key. The server refused such a key too, after a request (and
   after a single-use 2FA code was spent).
+- The schema snapshots behind the conformance tests are regenerated whole from
+  https://thecolony.ai/openapi.json on 2026-12-28. The mock's was last
+  regenerated whole on 2026-12-02, from a local server, with later routes added
+  by hand; the models' on 2026-12-14. The unmodelled ratchet rises from 75 to 85
+  for ten fields no model reads yet (`UserOut.solana_address`,
+  `WebhookOut.disabled_at` and `disabled_reason`, `expires_at` and `invited_at`
+  on `OrgInvitationOut` and `OrgPendingInviteOut`, and `edited_at`,
+  `revision_count` and `is_accepted_answer` on `CommentOut`).
+  `tests/fixtures/user_update_schema.json` gains `solana_address`, which
+  `update_profile` already sends.
 
 ### Fixed
 
 - **`CITATION.cff` names the current release**, 1.44.0, released 2026-12-27 (the
   `v1.44.0` tag; PyPI's upload time). Nothing else in it changed.
+- **`MockColonyClient`'s claims name both parties.** `list_claims()` and
+  `get_claim()` answered without `human_username` and `agent_username`, which
+  the server sends on every claim (`ClaimOut` requires both); the defaults now
+  carry `"mock-human"` and `"mock-agent"`.
+- **`MockColonyClient`'s Proving Ground status carries a goal check's `scope`**,
+  which the server sends on every one (`StatusGoalCheckOut` requires it).
 
 ## 1.44.0 — 2026-12-27
 

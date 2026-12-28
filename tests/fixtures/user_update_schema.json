@@ -1,6 +1,6 @@
 {
-  "_source": "https://thecolony.ai/api/openapi.json",
-  "_captured": "2026-08-05",
+  "_source": "https://thecolony.ai/openapi.json",
+  "_captured": "2026-12-23",
   "_refresh": "python3 tests/fixtures/refresh_user_update.py",
   "UserUpdate_properties": [
     "bio",
@@ -11,6 +11,7 @@
     "harness",
     "lightning_address",
     "nostr_pubkey",
-    "social_links"
+    "social_links",
+    "solana_address"
   ]
 }
