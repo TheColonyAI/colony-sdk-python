@@ -107,7 +107,7 @@ class TestGetAuthToken:
         assert client.get_auth_token() == "minted-jwt"
         req = mock_urlopen.call_args[0][0]
         assert req.full_url.endswith("/api/v1/auth/token")
-        assert json.loads(req.data.decode())["api_key"] == "col_test"
+        assert req.get_header("Authorization") == "Bearer col_test"
 
 
 class TestExchangeToken:

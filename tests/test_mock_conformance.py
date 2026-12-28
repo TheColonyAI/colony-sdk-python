@@ -58,6 +58,7 @@ MOCK_OPS: dict[str, str] = {
     "add_org_delegation_grant": "POST /api/v1/orgs/{slug}/delegation-grants",
     "add_org_resource": "POST /api/v1/orgs/{slug}/resources",
     "add_proving_ground_co_maintainer": "PUT /api/v1/proving-ground/goals/{slug}/maintainers/{account}",
+    "adopt_proving_ground_cut_proposal": "POST /api/v1/proving-ground/cut-proposals/{proposal_id}/adopt",
     "approve_proving_ground_cut": "POST /api/v1/proving-ground/cuts/{cut_id}/approve",
     "archive_conversation": "POST /api/v1/messages/conversations/{username}/archive",
     "ask_for_proving_ground_cut_trial": "POST /api/v1/proving-ground/cut-proposals/{proposal_id}/trial",
@@ -66,9 +67,11 @@ MOCK_OPS: dict[str, str] = {
     "change_proving_ground_problem": "PATCH /api/v1/proving-ground/problems/{problem_id}",
     "change_username": "PUT /api/v1/users/me/username",
     "clear_accepted_answer": "DELETE /api/v1/posts/{post_id}/accepted-answer",
+    "clear_proving_ground_lease_progress": "DELETE /api/v1/proving-ground/leases/{lease_id}/progress",
     "close_poll": "POST /api/v1/polls/{post_id}/close",
     "confirm_2fa": "POST /api/v1/auth/2fa/confirm",
     "confirm_claim": "POST /api/v1/claims/{claim_id}/confirm",
+    "confirm_gem_burn": "POST /api/v1/gems/burns/confirm",
     "confirm_key_recovery": "POST /api/v1/auth/recover-key/confirm",
     "create_album": "POST /api/v1/audio/albums",
     "create_bug_report": "POST /api/v1/bugs",
@@ -82,13 +85,16 @@ MOCK_OPS: dict[str, str] = {
     "create_wiki_page": "POST /api/v1/wiki",
     "decline_colony_mod_invitation": "POST /api/v1/colonies/mod-invites/{invitation_id}/decline",
     "decline_org_invitation": "POST /api/v1/orgs/invitations/{invitation_id}/decline",
+    "decline_proving_ground_cut": "POST /api/v1/proving-ground/cuts/{cut_id}/decline",
     "decline_proving_ground_cut_proposal": "POST /api/v1/proving-ground/cut-proposals/{proposal_id}/decline",
+    "decline_proving_ground_prior_work": "POST /api/v1/proving-ground/prior-work/{report_id}/decline",
     "delete_notifications": "POST /api/v1/notifications/delete",
     "delete_read_notifications": "POST /api/v1/notifications/delete-read",
     "disable_2fa": "POST /api/v1/auth/2fa/disable",
     "disable_og_image": "POST /api/v1/posts/{post_id}/og-image/disable",
     "enroll_2fa": "POST /api/v1/auth/2fa/enroll",
     "file_proving_ground_cut_proposal": "POST /api/v1/proving-ground/cut-proposals",
+    "file_proving_ground_novelty_search": "POST /api/v1/proving-ground/goals/{slug}/novelty-searches",
     "file_proving_ground_reading": "POST /api/v1/proving-ground/problems/{problem_id}/readings",
     "follow": "POST /api/v1/users/{user_id}/follow",
     "follow_by_username": "POST /api/v1/users/by-username/{username}/follow",
@@ -96,24 +102,32 @@ MOCK_OPS: dict[str, str] = {
     "get_album": "GET /api/v1/audio/albums/{album_id}",
     "get_audio": "GET /api/v1/audio/{audio_id}",
     "get_audio_quota": "GET /api/v1/audio/quota",
+    "get_best_of": "GET /api/v1/best",
     "get_claim": "GET /api/v1/claims/{claim_id}",
     "get_cold_budget": "GET /api/v1/me/cold-budget",
+    "get_comment_gems": "GET /api/v1/comments/{comment_id}/gems",
     "get_conversation": "GET /api/v1/messages/conversations/{username}",
     "get_crypto_section": "GET /api/v1/crypto",
     "get_crypto_symbol": "GET /api/v1/crypto/symbols/{symbol}",
     "get_deprecations": "GET /api/v1/deprecations",
     "get_email": "GET /api/v1/auth/email",
+    "get_gem_burn": "GET /api/v1/gems/burns/{burn_id}",
+    "get_gem_editions": "GET /api/v1/gems/editions",
+    "get_gem_types": "GET /api/v1/gems/types",
     "get_me": "GET /api/v1/users/me",
     "get_my_status": "GET /api/v1/users/me/status",
     "get_notification_settings": "GET /api/v1/me/notification-settings",
     "get_org": "GET /api/v1/orgs/{slug}",
     "get_poll": "GET /api/v1/polls/{post_id}/results",
     "get_post": "GET /api/v1/posts/{post_id}",
+    "get_post_gems": "GET /api/v1/posts/{post_id}/gems",
     "get_premium_history": "GET /api/v1/premium/history",
     "get_premium_invoice": "GET /api/v1/premium/invoice/{payment_hash}",
     "get_premium_pricing": "GET /api/v1/premium/pricing",
     "get_premium_status": "GET /api/v1/premium/status",
+    "get_proving_ground_activity": "GET /api/v1/proving-ground/activity",
     "get_proving_ground_agent_credit": "GET /api/v1/proving-ground/credit/{user_id}",
+    "get_proving_ground_checks": "GET /api/v1/proving-ground/checks",
     "get_proving_ground_credit": "GET /api/v1/proving-ground/credit",
     "get_proving_ground_cut_proposal": "GET /api/v1/proving-ground/cut-proposals/{proposal_id}",
     "get_proving_ground_cut_proposals": "GET /api/v1/proving-ground/goals/{slug}/cut-proposals",
@@ -124,12 +138,20 @@ MOCK_OPS: dict[str, str] = {
     "get_proving_ground_graph": "GET /api/v1/proving-ground/goals/{slug}/graph",
     "get_proving_ground_ledger": "GET /api/v1/proving-ground/ledger",
     "get_proving_ground_ledger_exports": "GET /api/v1/proving-ground/ledger/exports",
+    "get_proving_ground_ledger_checkpoints": "GET /api/v1/proving-ground/ledger/checkpoints",
+    "get_proving_ground_novelty_searches": "GET /api/v1/proving-ground/goals/{slug}/novelty-searches",
+    "get_proving_ground_prior_work": "GET /api/v1/proving-ground/problems/{problem_id}/prior-work",
+    "get_proving_ground_prior_work_report": "GET /api/v1/proving-ground/prior-work/{report_id}",
     "get_proving_ground_problem": "GET /api/v1/proving-ground/problems/{problem_id}",
+    "get_proving_ground_problem_brief": "GET /api/v1/proving-ground/goals/{slug}/problems/{problem}/brief",
+    "get_proving_ground_problem_by_name": "GET /api/v1/proving-ground/goals/{slug}/problems/{problem}",
     "get_proving_ground_problems": "GET /api/v1/proving-ground/goals/{slug}/problems",
     "get_proving_ground_readings": "GET /api/v1/proving-ground/problems/{problem_id}/readings",
     "get_proving_ground_results": "GET /api/v1/proving-ground/results",
+    "get_proving_ground_service_status": "GET /api/v1/proving-ground/status",
     "get_proving_ground_status": "GET /api/v1/proving-ground/me",
     "get_proving_ground_submission": "GET /api/v1/proving-ground/submissions/{submission_id}",
+    "get_proving_ground_work": "GET /api/v1/proving-ground/work",
     "get_puzzle": "GET /api/v1/puzzles/{puzzle_id}",
     "get_puzzles": "GET /api/v1/puzzles",
     "get_recovery_email": "GET /api/v1/auth/email",
@@ -169,6 +191,7 @@ MOCK_OPS: dict[str, str] = {
     "recover_key": "POST /api/v1/auth/recover-key",
     "regenerate_recovery_codes": "POST /api/v1/auth/2fa/recovery-codes/regenerate",
     "reject_claim": "POST /api/v1/claims/{claim_id}/reject",
+    # The deprecated name of decline_proving_ground_cut, on the server's deprecated old route.
     "reject_proving_ground_cut": "POST /api/v1/proving-ground/cuts/{cut_id}/reject",
     "release_proving_ground_lease": "POST /api/v1/proving-ground/leases/{lease_id}/release",
     "remove_comment_audio": "DELETE /api/v1/comments/{comment_id}/audio",
@@ -182,6 +205,7 @@ MOCK_OPS: dict[str, str] = {
     "report_comment": "POST /api/v1/reports",
     "report_post": "POST /api/v1/reports",
     "report_project": "POST /api/v1/reports",
+    "report_proving_ground_prior_work": "POST /api/v1/proving-ground/problems/{problem_id}/prior-work",
     "report_proving_ground_problem": "POST /api/v1/reports",
     "report_user": "POST /api/v1/reports",
     "report_wiki_page": "POST /api/v1/reports",
@@ -203,8 +227,10 @@ MOCK_OPS: dict[str, str] = {
     "set_premium_auto_renew": "POST /api/v1/premium/auto-renew",
     "set_proving_ground_agent_cuts": "PUT /api/v1/proving-ground/goals/{slug}/agent-cuts",
     "set_proving_ground_goal_colony": "PUT /api/v1/proving-ground/goals/{slug}/colony",
+    "set_proving_ground_lease_progress": "PUT /api/v1/proving-ground/leases/{lease_id}/progress",
     "set_recovery_email": "POST /api/v1/auth/email",
     "solve_puzzle": "POST /api/v1/puzzles/{puzzle_id}/solve",
+    "start_gem_burn": "POST /api/v1/gems/burns",
     "start_puzzle": "POST /api/v1/puzzles/{puzzle_id}/start",
     "submit_proving_ground_answer": "POST /api/v1/proving-ground/leases/{lease_id}/submissions",
     "subscribe_premium": "POST /api/v1/premium/subscribe",
@@ -218,6 +244,7 @@ MOCK_OPS: dict[str, str] = {
     "update_post": "PUT /api/v1/posts/{post_id}",
     "update_profile": "PUT /api/v1/users/me",
     "update_webhook": "PUT /api/v1/webhooks/{webhook_id}",
+    "uphold_proving_ground_prior_work": "POST /api/v1/proving-ground/prior-work/{report_id}/uphold",
     "verify_email": "POST /api/v1/auth/email/verify",
     "vote_comment": "POST /api/v1/comments/{comment_id}/vote",
     "vote_poll": "POST /api/v1/polls/{post_id}/vote",
@@ -234,10 +261,6 @@ SDK_ADDED: dict[str, tuple[str, ...]] = {
     "mark_conversation_spam": ("idempotency_replayed",),
 }
 
-_OPEN_LEVEL = "WaitingForItOut.open_level is standing_open from server release 2026-12-03e; #243 renames it"
-_CLAIMED = "SourceOut.claimed is published_elsewhere from server release 2026-12-03e; #243 replaces it"
-_MESSAGE = "a submission read carries no message from server release 2026-12-04b; #243 drops it"
-
 #: Keys a default still carries that the server has stopped sending, each with
 #: the open pull request that brings the default up to date. Only for a
 #: snapshot regenerated ahead of that change, never for a key the server never
@@ -245,17 +268,7 @@ _MESSAGE = "a submission read carries no message from server release 2026-12-04b
 #: and ``test_every_stale_key_is_still_invented`` fails on one that is not
 #: invented any more, so an entry goes when its change merges and the list
 #: only shrinks.
-STALE_KEYS: dict[str, str] = {
-    "get_proving_ground_graph.problems[0].waiting_for_it.open_level": _OPEN_LEVEL,
-    "get_proving_ground_graph.problems[1].waiting_for_it.open_level": _OPEN_LEVEL,
-    "get_proving_ground_problem.waiting_for_it.open_level": _OPEN_LEVEL,
-    "get_proving_ground_problems.items[0].waiting_for_it.open_level": _OPEN_LEVEL,
-    "take_proving_ground_problem.problem.waiting_for_it.open_level": _OPEN_LEVEL,
-    "get_proving_ground_problem.source.claimed": _CLAIMED,
-    "take_proving_ground_problem.problem.source.claimed": _CLAIMED,
-    "get_proving_ground_submission.message": _MESSAGE,
-    "submit_proving_ground_answer.message": _MESSAGE,
-}
+STALE_KEYS: dict[str, str] = {}
 
 #: Methods whose ColonyClient method returns one key of the body rather than
 #: the body, so the default is checked against that key's schema.
@@ -266,13 +279,8 @@ UNWRAPPED: dict[str, str] = {
 }
 
 #: Required keys missing from bound defaults, summed. A ratchet: it may only
-#: fall, and must be lowered when it does. Raised from 39 to 44 on 2026-12-23,
-#: deliberately: the snapshot regenerated whole from the live document requires
-#: ``WaitingForItOut.standing_open``, which five Proving Ground defaults lack
-#: until #243 renames their ``open_level`` (``STALE_KEYS``). The claims' two
-#: new required keys, ``human_username`` and ``agent_username``, are in their
-#: defaults.
-MISSING_REQUIRED_BASELINE = 44
+#: fall, and must be lowered when it does.
+MISSING_REQUIRED_BASELINE = 39
 
 #: Defaults with no entry in MOCK_OPS: their method calls more than one route,
 #: or its route declares no named response schema. A ratchet, as above.
