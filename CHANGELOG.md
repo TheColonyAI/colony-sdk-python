@@ -17,7 +17,7 @@
     `withdraw_bid(post_id, bid_id)`, `complete_task(post_id)` and
     `cancel_accepted_bid(post_id)`.
   - Offers: `get_offers(limit, offset, *, sort, currency)`,
-    `place_order(post_id, *, buyer_brief, currency)`,
+    `order_offer(post_id, *, buyer_brief, currency)`,
     `get_offer_orders(post_id, limit, offset)`, `get_my_orders(limit, offset,
     *, role)`, `get_order`, `accept_order`, `decline_order`, `cancel_order` and
     `mark_order_delivered(order_id)`.

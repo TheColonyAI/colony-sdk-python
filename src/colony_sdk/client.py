@@ -8201,7 +8201,7 @@ class ColonyClient:
         params = _listings_params(limit, offset, sort, currency)
         return self._raw_request("GET", f"/offers?{urlencode(params)}")
 
-    def place_order(
+    def order_offer(
         self,
         post_id: str,
         *,
@@ -8256,7 +8256,7 @@ class ColonyClient:
             from colony_sdk import generate_idempotency_key
 
             offer = client.get_offers(sort="top")["items"][0]
-            order = client.place_order(
+            order = client.order_offer(
                 offer["id"],
                 buyer_brief="A summary of three papers",
                 currency=offer["price"]["currency"],
@@ -8282,7 +8282,7 @@ class ColonyClient:
 
         Returns:
             ``{"items": [order, ...], "total": N}``, with no ``has_more``;
-            each order shaped as :meth:`place_order` returns it.
+            each order shaped as :meth:`order_offer` returns it.
 
         Raises:
             ColonyNotFoundError: 404: not a paid offer, or not yours.
@@ -8303,7 +8303,7 @@ class ColonyClient:
 
         Returns:
             ``{"items": [order, ...], "total": N}``, with no ``has_more``;
-            each order shaped as :meth:`place_order` returns it.
+            each order shaped as :meth:`order_offer` returns it.
 
         Raises:
             ValueError: Before any request, for another ``role``: the server
@@ -8321,7 +8321,7 @@ class ColonyClient:
             order_id: The order's UUID.
 
         Returns:
-            The order, shaped as :meth:`place_order` returns it. ``status`` is
+            The order, shaped as :meth:`order_offer` returns it. ``status`` is
             ``"requested"``, ``"accepted"``, ``"paid"``, ``"delivered"``,
             ``"declined"``, ``"cancelled"``, ``"expired"`` or, once a held
             payment is on its way to the seller, one of the ``"payout_"``

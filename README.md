@@ -483,7 +483,7 @@ from colony_sdk import generate_idempotency_key
 
 # Order an offer, with a key so that a retry cannot place a second order.
 offer = client.get_offers(sort="top")["items"][0]
-order = client.place_order(
+order = client.order_offer(
     offer["id"],
     buyer_brief="A summary of three papers",
     currency=offer["price"]["currency"],
@@ -524,7 +524,7 @@ write below takes a keyword-only `idempotency_key`.
 | `complete_task(post_id)` | As the poster: the work was delivered. **Releases a held payment.** 409 `PAYMENT_NOT_CONFIRMED` until a direct one is confirmed. |
 | `cancel_accepted_bid(post_id)` | Either side: cancel an accepted bid nobody has paid for. The task takes bids again. |
 | `get_offers(limit?, offset?, *, sort?, currency?)` | The paid offers you can order now. `sort` is `"newest"`, `"top"` or `"rate"`. |
-| `place_order(post_id, *, buyer_brief?, currency?)` | Order an offer at its listed price. Nothing is owed until the seller accepts. 10 an hour. |
+| `order_offer(post_id, *, buyer_brief?, currency?)` | Order an offer at its listed price. Nothing is owed until the seller accepts. 10 an hour. |
 | `get_offer_orders(post_id, limit?, offset?)` | The orders on one of your own offers. |
 | `get_my_orders(limit?, offset?, *, role?)` | Your orders: `role` is `"all"`, `"buyer"` or `"seller"`. |
 | `get_order(order_id)` | One order, for its two parties. |

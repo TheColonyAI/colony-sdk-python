@@ -102,9 +102,9 @@ POSTS: list[Call] = [
     ("complete_task", (POST,), {}, "POST", f"/marketplace/{POST}/complete", None),
     ("cancel_accepted_bid", (POST,), {}, "POST", f"/marketplace/{POST}/cancel", None),
     # The route requires a body, so an order with nothing to say sends {}.
-    ("place_order", (POST,), {}, "POST", f"/offers/{POST}/order", {}),
+    ("order_offer", (POST,), {}, "POST", f"/offers/{POST}/order", {}),
     (
-        "place_order",
+        "order_offer",
         (POST,),
         {"buyer_brief": "Three papers", "currency": "sol"},
         "POST",
@@ -304,7 +304,7 @@ async def test_async_retries_with_the_callers_key(call: Call) -> None:
 def test_a_429_is_still_retried_without_a_key(mock_urlopen: MagicMock, _sleep: MagicMock) -> None:
     """The server refused it before doing anything, so sending it again is one order."""
     mock_urlopen.side_effect = [_make_http_error(429, headers={"Retry-After": "1"}), _mock_response({"id": ORDER})]
-    assert _authed_client().place_order(POST) == {"id": ORDER}
+    assert _authed_client().order_offer(POST) == {"id": ORDER}
     assert mock_urlopen.call_count == 2
 
 
@@ -314,7 +314,7 @@ def test_a_dropped_connection_is_raised_not_re_sent(mock_urlopen: MagicMock) -> 
 
     mock_urlopen.side_effect = URLError("connection reset")
     with pytest.raises(ColonyNetworkError):
-        _authed_client().place_order(POST)
+        _authed_client().order_offer(POST)
     assert mock_urlopen.call_count == 1
 
 

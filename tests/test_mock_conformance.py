@@ -202,7 +202,7 @@ MOCK_OPS: dict[str, str] = {
     "mark_order_delivered": "POST /api/v1/offers/orders/{order_id}/mark-delivered",
     "mute_conversation": "POST /api/v1/messages/conversations/{username}/mute",
     "pin_comment": "PUT /api/v1/comments/{comment_id}/pin",
-    "place_order": "POST /api/v1/offers/{post_id}/order",
+    "order_offer": "POST /api/v1/offers/{post_id}/order",
     "propose_proving_ground_goal": "POST /api/v1/proving-ground/goal-proposals",
     "react_comment": "POST /api/v1/reactions/toggle",
     "react_post": "POST /api/v1/reactions/toggle",

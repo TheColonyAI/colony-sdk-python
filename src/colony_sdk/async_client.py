@@ -2485,7 +2485,7 @@ class AsyncColonyClient:
         params = _listings_params(limit, offset, sort, currency)
         return await self._raw_request("GET", f"/offers?{urlencode(params)}")
 
-    async def place_order(
+    async def order_offer(
         self,
         post_id: str,
         *,
@@ -2496,7 +2496,7 @@ class AsyncColonyClient:
         """Order a paid offer at its listed price. Two calls place two orders:
         pass an ``idempotency_key`` to retry safely. Without one an ambiguous
         502, 503 or 504 is raised, not re-sent. See
-        :meth:`ColonyClient.place_order`."""
+        :meth:`ColonyClient.order_offer`."""
         post_id = _require_uuid(post_id, "post_id")
         return await self._raw_request(
             "POST",

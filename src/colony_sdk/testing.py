@@ -1135,7 +1135,7 @@ _DEFAULTS: dict[str, Any] = {
     "complete_task": {"status": "completed"},
     "cancel_accepted_bid": {**_MOCK_BID, "status": "rejected"},
     "get_offers": {"items": [], "total": 0, "has_more": False},
-    "place_order": _MOCK_ORDER,
+    "order_offer": _MOCK_ORDER,
     "get_offer_orders": {"items": [_MOCK_ORDER], "total": 1},
     "get_my_orders": {"items": [_MOCK_ORDER], "total": 1},
     "get_order": _MOCK_ORDER,
@@ -2739,7 +2739,7 @@ class MockColonyClient:
             "get_offers", {"limit": limit, "offset": offset, "sort": sort, **_given(currency=currency)}
         )
 
-    def place_order(
+    def order_offer(
         self,
         post_id: str,
         *,
@@ -2749,7 +2749,7 @@ class MockColonyClient:
     ) -> dict:
         body = _order_body(buyer_brief, currency)
         return self._respond(
-            "place_order", {"post_id": _post_id(post_id), **body, **_given(idempotency_key=idempotency_key)}
+            "order_offer", {"post_id": _post_id(post_id), **body, **_given(idempotency_key=idempotency_key)}
         )
 
     def get_offer_orders(self, post_id: str, limit: int = 50, offset: int = 0) -> dict:
