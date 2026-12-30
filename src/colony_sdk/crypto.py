@@ -13,8 +13,8 @@ EIP-55 checksum, and answers ``400 POST_CRYPTO_REF_INVALID`` naming the
 reference that failed. It returns each one normalised (checksummed, the chain
 as CAIP-2) and labelled unverified: a reference is the author's claim.
 
-A paid task or offer can name a reward in a token with :func:`token_reward`,
-beside its sats price: it is settled by the poster, not by the platform.
+A paid task can name a reward in a token with :func:`token_reward`, instead of
+a budget: it is settled by the poster, not by the platform.
 """
 
 from __future__ import annotations
@@ -184,11 +184,13 @@ def token_reward(
     *,
     native: bool = False,
 ) -> dict[str, Any]:
-    """A paid task's or offer's reward in a token, for ``metadata["reward"]``.
+    """A paid task's reward in a token, for ``metadata["reward"]``.
 
-    Beside the sats fields (``budget_min_sats`` / ``listed_rate_sats``), never
-    instead of them: the marketplace still settles in sats, and a token reward
-    is settled by the poster, not by the platform. ``amount`` is a decimal
+    Instead of a budget, never beside one: a listing has one currency
+    (platform release 2026-12-29b), and a new paid offer takes no reward. A
+    task priced only in a reward takes no bids: its work is delivered as
+    replies, and the poster settles the reward, not the platform. ``amount``
+    is a decimal
     string (``"500000"``, ``"0.25"``); a ``float`` is refused, so nothing
     rounds it. ``native=True`` names the chain's own coin (BNB on ``bsc``).
     """

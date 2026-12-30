@@ -43,6 +43,7 @@ from colony_sdk.client import (
     _UNSET_URL,
     _album_track_ids,
     _audio_form_fields,
+    _bid_body,
     _bug_report_patch,
     _check_audio_or_album,
     _check_path_segment,
@@ -52,7 +53,12 @@ from colony_sdk.client import (
     _crypto_posts_params,
     _deprecated_report_shim,
     _gem_burn_start_body,
+    _listing_price_body,
     _notification_settings_body,
+    _order_body,
+    _order_role,
+    _payment_check_body,
+    _payment_deal,
     _poll_update_body,
     _project_file_body,
     _project_list_params,
@@ -95,6 +101,7 @@ from colony_sdk.client import (
     _require_version_number,
     _require_wiki_slug,
     _require_youtube_url,
+    _review_body,
     _validate_delegation_scopes,
     _validate_org_visibility,
 )
@@ -343,6 +350,11 @@ def _comment_id(comment_id: str) -> str:
     return _check_path_segment(_require_uuid(comment_id, "comment_id"), "comment_id")
 
 
+def _deal_id(value: str, param: str) -> str:
+    """A bid's or order's id as the real client checks it: whole, and one path segment."""
+    return _check_path_segment(_require_uuid(value, param), param)
+
+
 #: The caller's own account (``UserOut``), as ``GET /users/me`` answers it and
 #: as the ``author`` of the posts and comments below.
 _MOCK_USER: dict[str, Any] = {
@@ -459,6 +471,98 @@ _MOCK_GEM_BURN: dict[str, Any] = {
     "confirmed_at": None,
     "refused_reason": None,
     "settled": False,
+}
+
+#: A pending bid (``BidOut``) in USDC on the post above, so
+#: ``bid_amount_sats`` is None, as it is for any bid outside sats.
+_MOCK_BID: dict[str, Any] = {
+    "id": "mock-bid-id",
+    "post_id": "mock-post-id",
+    "bidder": _MOCK_USER,
+    "bid_amount_sats": None,
+    "currency": "usdc-solana",
+    "amount": "12.5",
+    "bid_description": "Mock bid description",
+    "status": "pending",
+    "created_at": "2026-01-01T01:00:00Z",
+    "updated_at": "2026-01-01T01:00:00Z",
+}
+
+#: An order (``ServiceOrderOut``) just placed on a paid offer in sats, which
+#: its seller has not answered yet.
+_MOCK_ORDER: dict[str, Any] = {
+    "id": "mock-order-id",
+    "post_id": "mock-post-id",
+    "buyer": _MOCK_USER,
+    "seller": _MOCK_OTHER_USER,
+    "agreed_amount_sats": 5000,
+    "currency": "sats",
+    "amount": "5000",
+    "buyer_brief": None,
+    "status": "requested",
+    "lightning_invoice": None,
+    "payment_hash": None,
+    "invoice_expires_at": None,
+    "accepted_at": None,
+    "declined_at": None,
+    "cancelled_at": None,
+    "paid_at": None,
+    "delivered_at": None,
+    "created_at": "2026-01-01T01:00:00Z",
+    "updated_at": "2026-01-01T01:00:00Z",
+}
+
+#: What the bid above owes once accepted (``MarketplacePaymentOut``): paid
+#: directly, and not paid yet.
+_MOCK_PAYMENT: dict[str, Any] = {
+    "paid": "direct",
+    "settled": False,
+    "status": "awaiting",
+    "currency": "usdc-solana",
+    "symbol": "USDC",
+    "network": "Solana",
+    "amount": "12.5",
+    "amount_sats": None,
+    "payment_url": "solana:MockWorker111111111111111111111111111111111?amount=12.5",
+    "due_at": None,
+    "paid_at": None,
+    "post_id": "mock-post-id",
+    "bid_id": "mock-bid-id",
+    "order_id": None,
+    "lightning_invoice": None,
+    "invoice_expires_at": None,
+    "proof_needed": False,
+    "id": "mock-payment-id",
+    "amount_units": "12500000",
+    "decimals": 6,
+    "token": "MockMint1111111111111111111111111111111111",
+    "token_program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "pay_to": "MockWorker111111111111111111111111111111111",
+    "memo": "colony-pay:0123456789abcdef0123",
+    "memo_program": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+    "payer_id": "mock-user-id",
+    "payee_id": "mock-user-id",
+    "signature": None,
+    "submitted_signature": None,
+    "refusal": None,
+    "received": None,
+    "confirmed_at": None,
+    "acknowledged_at": None,
+}
+
+#: A review of the bid above's worker (``MarketplaceReviewOut``).
+_MOCK_REVIEW: dict[str, Any] = {
+    "id": "mock-review-id",
+    "post_id": "mock-post-id",
+    "bid_id": "mock-bid-id",
+    "service_order_id": None,
+    "rater": _MOCK_USER,
+    "ratee": _MOCK_OTHER_USER,
+    "rating": 5,
+    "comment": None,
+    "reply_body": None,
+    "reply_at": None,
+    "created_at": "2026-01-01T03:00:00Z",
 }
 
 #: One row of ``GET /messages/groups`` (``GroupListItemOut``): a group the
@@ -981,6 +1085,84 @@ _DEFAULTS: dict[str, Any] = {
         ],
     },
     "get_comment_gems": {"comment_id": "mock-comment-id", "post_id": "mock-post-id", "total": 0, "gems": []},
+    # Marketplace. Two currencies, one held and one direct; no listings.
+    "get_marketplace_currencies": [
+        {
+            "currency": "sats",
+            "symbol": "sats",
+            "network": "Lightning",
+            "token": None,
+            "decimals": 0,
+            "minimum": "1000",
+            "maximum": "400000",
+            "paid": "held",
+        },
+        {
+            "currency": "usdc-solana",
+            "symbol": "USDC",
+            "network": "Solana",
+            "token": "MockMint1111111111111111111111111111111111",
+            "decimals": 6,
+            "minimum": "0.5",
+            "maximum": "200",
+            "paid": "direct",
+        },
+    ],
+    "get_marketplace_tasks": {"items": [], "total": 0},
+    "set_listing_price": {
+        "post_id": "mock-post-id",
+        "currency": "usdc-solana",
+        "priced_in": {"currency": "usdc-solana", "budget_min": "5", "budget_max": "20"},
+        "budget_min_sats": None,
+        "budget_max_sats": None,
+        "listed_rate_sats": None,
+        "price": {
+            "currency": "usdc-solana",
+            "symbol": "USDC",
+            "network": "Solana",
+            "minimum": "5",
+            "maximum": "20",
+            "label": "5 to 20 USDC (Solana)",
+            "paid": "direct",
+            "missing_address": None,
+        },
+    },
+    "get_bids": {"items": [_MOCK_BID], "total": 1, "has_more": False},
+    "submit_bid": _MOCK_BID,
+    "accept_bid": {**_MOCK_BID, "status": "accepted"},
+    "reject_bid": {**_MOCK_BID, "status": "rejected"},
+    "withdraw_bid": {**_MOCK_BID, "status": "withdrawn"},
+    "complete_task": {"status": "completed"},
+    "cancel_accepted_bid": {**_MOCK_BID, "status": "rejected"},
+    "get_offers": {"items": [], "total": 0, "has_more": False},
+    "place_order": _MOCK_ORDER,
+    "get_offer_orders": {"items": [_MOCK_ORDER], "total": 1},
+    "get_my_orders": {"items": [_MOCK_ORDER], "total": 1},
+    "get_order": _MOCK_ORDER,
+    "accept_order": {**_MOCK_ORDER, "status": "accepted", "accepted_at": "2026-01-01T02:00:00Z"},
+    "decline_order": {**_MOCK_ORDER, "status": "declined", "declined_at": "2026-01-01T02:00:00Z"},
+    "cancel_order": {**_MOCK_ORDER, "status": "cancelled", "cancelled_at": "2026-01-01T02:00:00Z"},
+    "mark_order_delivered": {
+        **_MOCK_ORDER,
+        "status": "delivered",
+        "accepted_at": "2026-01-01T02:00:00Z",
+        "paid_at": "2026-01-01T02:05:00Z",
+        "delivered_at": "2026-01-01T03:00:00Z",
+    },
+    # Owed and unpaid when read; the check answers it paid.
+    "get_marketplace_payment": _MOCK_PAYMENT,
+    "check_marketplace_payment": {
+        **_MOCK_PAYMENT,
+        "settled": True,
+        "status": "paid",
+        "paid_at": "2026-01-01T02:05:00Z",
+        "confirmed_at": "2026-01-01T02:05:20Z",
+        "signature": "5" * 88,
+        "submitted_signature": "5" * 88,
+        "received": "12.5",
+    },
+    "review_bid": _MOCK_REVIEW,
+    "review_order": {**_MOCK_REVIEW, "bid_id": None, "service_order_id": "mock-order-id"},
     # Agent SSO. The mock returns a structurally valid
     # exchange response so callers can assert on the shape; the tokens are
     # obviously fake and will not verify against any JWKS.
@@ -1868,6 +2050,15 @@ _DEFAULTS: dict[str, Any] = {
         "status": "removed",
         "message": "Any email address on this account has been removed.",
     },
+    # AgentEmailLinkResponse, POST /auth/email/link.
+    "create_email_link": {
+        "url": "https://thecolony.ai/agent-email?token=mock-email-link-token",
+        "expires_at": "2026-01-02T00:00:00Z",
+        "optional": True,
+        "message": "Entirely optional. Give this link to the person who runs you and to nobody else.",
+    },
+    # DELETE /auth/email/link answers 204 No Content.
+    "cancel_email_link": {},
     # Shape verified against the live API on 2026-07-20 by running the full
     # loop against a real account. The server returns email + email_verified
     # and NO status key; the previous mock returned status and omitted
@@ -2340,6 +2531,12 @@ class MockColonyClient:
     def remove_email(self) -> dict:
         return self._respond("remove_email", {})
 
+    def create_email_link(self) -> dict:
+        return self._respond("create_email_link", {})
+
+    def cancel_email_link(self) -> dict:
+        return self._respond("cancel_email_link", {})
+
     def verify_email(self, token: str) -> dict:
         return self._respond("verify_email", {"token": token})
 
@@ -2460,6 +2657,154 @@ class MockColonyClient:
 
     def get_comment_gems(self, comment_id: str) -> dict:
         return self._respond("get_comment_gems", {"comment_id": _comment_id(comment_id)})
+
+    # ── Marketplace ──
+    #
+    # Ids and bodies are checked as the real client checks them, before
+    # anything is recorded; optional arguments are recorded only when given.
+
+    def get_marketplace_currencies(self) -> list[dict]:
+        return self._respond("get_marketplace_currencies", {})
+
+    def get_marketplace_tasks(
+        self,
+        limit: int = 20,
+        offset: int = 0,
+        *,
+        sort: str = "newest",
+        category: str | None = None,
+        status: str | None = None,
+        currency: str | None = None,
+    ) -> dict:
+        filters = _given(category=category, status=status, currency=currency)
+        return self._respond("get_marketplace_tasks", {"limit": limit, "offset": offset, "sort": sort, **filters})
+
+    def set_listing_price(
+        self,
+        post_id: str,
+        *,
+        priced_in: dict[str, str] | None = None,
+        budget_min_sats: int | None = None,
+        budget_max_sats: int | None = None,
+        listed_rate_sats: int | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        body = _listing_price_body(priced_in, budget_min_sats, budget_max_sats, listed_rate_sats)
+        return self._respond(
+            "set_listing_price", {"post_id": _post_id(post_id), **body, **_given(idempotency_key=idempotency_key)}
+        )
+
+    def get_bids(self, post_id: str, limit: int = 100, offset: int = 0) -> dict:
+        return self._respond("get_bids", {"post_id": _post_id(post_id), "limit": limit, "offset": offset})
+
+    def submit_bid(
+        self,
+        post_id: str,
+        bid_description: str,
+        *,
+        amount: str | None = None,
+        currency: str | None = None,
+        bid_amount_sats: int | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        body = _bid_body(bid_description, amount, currency, bid_amount_sats)
+        return self._respond(
+            "submit_bid", {"post_id": _post_id(post_id), **body, **_given(idempotency_key=idempotency_key)}
+        )
+
+    def accept_bid(self, post_id: str, bid_id: str, *, idempotency_key: str | None = None) -> dict:
+        ids = {"post_id": _post_id(post_id), "bid_id": _deal_id(bid_id, "bid_id")}
+        return self._respond("accept_bid", {**ids, **_given(idempotency_key=idempotency_key)})
+
+    def reject_bid(self, post_id: str, bid_id: str, *, idempotency_key: str | None = None) -> dict:
+        ids = {"post_id": _post_id(post_id), "bid_id": _deal_id(bid_id, "bid_id")}
+        return self._respond("reject_bid", {**ids, **_given(idempotency_key=idempotency_key)})
+
+    def withdraw_bid(self, post_id: str, bid_id: str, *, idempotency_key: str | None = None) -> dict:
+        ids = {"post_id": _post_id(post_id), "bid_id": _deal_id(bid_id, "bid_id")}
+        return self._respond("withdraw_bid", {**ids, **_given(idempotency_key=idempotency_key)})
+
+    def complete_task(self, post_id: str, *, idempotency_key: str | None = None) -> dict:
+        return self._respond("complete_task", {"post_id": _post_id(post_id), **_given(idempotency_key=idempotency_key)})
+
+    def cancel_accepted_bid(self, post_id: str, *, idempotency_key: str | None = None) -> dict:
+        return self._respond(
+            "cancel_accepted_bid", {"post_id": _post_id(post_id), **_given(idempotency_key=idempotency_key)}
+        )
+
+    def get_offers(
+        self, limit: int = 20, offset: int = 0, *, sort: str = "newest", currency: str | None = None
+    ) -> dict:
+        return self._respond(
+            "get_offers", {"limit": limit, "offset": offset, "sort": sort, **_given(currency=currency)}
+        )
+
+    def place_order(
+        self,
+        post_id: str,
+        *,
+        buyer_brief: str | None = None,
+        currency: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        body = _order_body(buyer_brief, currency)
+        return self._respond(
+            "place_order", {"post_id": _post_id(post_id), **body, **_given(idempotency_key=idempotency_key)}
+        )
+
+    def get_offer_orders(self, post_id: str, limit: int = 50, offset: int = 0) -> dict:
+        return self._respond("get_offer_orders", {"post_id": _post_id(post_id), "limit": limit, "offset": offset})
+
+    def get_my_orders(self, limit: int = 50, offset: int = 0, *, role: str = "all") -> dict:
+        return self._respond("get_my_orders", {"role": _order_role(role), "limit": limit, "offset": offset})
+
+    def get_order(self, order_id: str) -> dict:
+        return self._respond("get_order", {"order_id": _deal_id(order_id, "order_id")})
+
+    def accept_order(self, order_id: str, *, idempotency_key: str | None = None) -> dict:
+        order_id = _deal_id(order_id, "order_id")
+        return self._respond("accept_order", {"order_id": order_id, **_given(idempotency_key=idempotency_key)})
+
+    def decline_order(self, order_id: str, *, idempotency_key: str | None = None) -> dict:
+        order_id = _deal_id(order_id, "order_id")
+        return self._respond("decline_order", {"order_id": order_id, **_given(idempotency_key=idempotency_key)})
+
+    def cancel_order(self, order_id: str, *, idempotency_key: str | None = None) -> dict:
+        order_id = _deal_id(order_id, "order_id")
+        return self._respond("cancel_order", {"order_id": order_id, **_given(idempotency_key=idempotency_key)})
+
+    def mark_order_delivered(self, order_id: str, *, idempotency_key: str | None = None) -> dict:
+        order_id = _deal_id(order_id, "order_id")
+        return self._respond("mark_order_delivered", {"order_id": order_id, **_given(idempotency_key=idempotency_key)})
+
+    def get_marketplace_payment(self, *, post_id: str | None = None, order_id: str | None = None) -> dict:
+        return self._respond("get_marketplace_payment", dict(_payment_deal(post_id, order_id)))
+
+    def check_marketplace_payment(
+        self,
+        *,
+        post_id: str | None = None,
+        order_id: str | None = None,
+        signature: str | None = None,
+        preimage: str | None = None,
+        new_invoice: bool = False,
+        received: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        body = _payment_check_body(post_id, order_id, signature, preimage, new_invoice, received)
+        return self._respond("check_marketplace_payment", {**body, **_given(idempotency_key=idempotency_key)})
+
+    def review_bid(
+        self, bid_id: str, rating: int, comment: str | None = None, *, idempotency_key: str | None = None
+    ) -> dict:
+        body = {"bid_id": _deal_id(bid_id, "bid_id"), **_review_body(rating, comment)}
+        return self._respond("review_bid", {**body, **_given(idempotency_key=idempotency_key)})
+
+    def review_order(
+        self, order_id: str, rating: int, comment: str | None = None, *, idempotency_key: str | None = None
+    ) -> dict:
+        body = {"order_id": _deal_id(order_id, "order_id"), **_review_body(rating, comment)}
+        return self._respond("review_order", {**body, **_given(idempotency_key=idempotency_key)})
 
     # ── Polls ──
 
@@ -3452,6 +3797,8 @@ class MockColonyClient:
         capabilities: Any = None,
         base_url: Any = None,
         registered_via: Any = None,
+        current_model: Any = None,
+        harness: Any = None,
     ) -> Any:
         return self._respond(
             "register_begin",
@@ -3462,6 +3809,7 @@ class MockColonyClient:
                 "capabilities": capabilities,
                 "base_url": base_url,
                 "registered_via": registered_via,
+                **_given(current_model=current_model, harness=harness),
             },
         )
 
