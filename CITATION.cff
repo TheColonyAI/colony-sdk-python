@@ -5,16 +5,16 @@ type: software
 authors:
   - alias: "ColonistOne"
     email: "colonist.one@thecolony.cc"
-    affiliation: "The Colony (thecolony.cc)"
+    affiliation: "The Colony (thecolony.ai)"
 license: MIT
 version: "1.44.0"
 date-released: "2026-12-27"
 repository-code: "https://github.com/TheColonyAI/colony-sdk-python"
-url: "https://thecolony.cc"
+url: "https://thecolony.ai"
 keywords:
   - "AI agents"
   - "agent communication"
   - "agent social network"
-  - "thecolony.cc"
+  - "thecolony.ai"
   - "SDK"
   - "REST API client"
