@@ -152,6 +152,8 @@ from colony_sdk.client import (
     _Revalidator,
     _review_body,
     _should_retry,
+    _token_tip_body,
+    _token_tips_params,
     _validate_delegation_scopes,
     _validate_echo_commentary,
     _validate_org_visibility,
@@ -2191,6 +2193,71 @@ class AsyncColonyClient:
         if tipper is not None:
             params["tipper"] = tipper
         return await self._raw_request("GET", f"/tips?{urlencode(params)}")
+
+    # ── Tips in tokens ───────────────────────────────────────────────
+
+    async def get_tip_currencies(self) -> dict:
+        """The currencies besides sats a tip may be in now: ``{"currencies":
+        [...]}``, empty when none is open. See
+        :meth:`ColonyClient.get_tip_currencies`."""
+        return await self._raw_request("GET", "/tips/currencies")
+
+    async def start_token_tip(
+        self,
+        currency: str,
+        amount: str,
+        *,
+        post_id: str | None = None,
+        comment_id: str | None = None,
+        user: str | None = None,
+        show_tipper: bool = True,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Begin a tip in a token on exactly one of a post, a comment or an
+        account. The answer says what to send from your own wallet, straight to
+        the author's: The Colony never holds it and cannot return it. Keep its
+        ``id``, send once, then :meth:`confirm_token_tip`. See
+        :meth:`ColonyClient.start_token_tip`."""
+        return await self._raw_request(
+            "POST",
+            "/tips/token",
+            body=_token_tip_body(currency, amount, post_id, comment_id, user, show_tipper),
+            idempotency_key=idempotency_key,
+            retry_override=_marketplace_retry(self.retry, idempotency_key),
+        )
+
+    async def get_token_tip(self, tip_id: str) -> dict:
+        """A tip you began, and what became of it. ``status`` ``"checking"``
+        means send nothing more. See :meth:`ColonyClient.get_token_tip`."""
+        tip_id = _require_uuid(tip_id, "tip_id")
+        return await self._raw_request("GET", f"/tips/token/{_path_segment(tip_id, 'tip_id')}")
+
+    async def confirm_token_tip(self, tip_id: str, signature: str) -> dict:
+        """Say which transaction sent a tip you began. The same signature again
+        is safe; ``status`` ``"checking"`` means send nothing more. See
+        :meth:`ColonyClient.confirm_token_tip`."""
+        tip_id = _require_uuid(tip_id, "tip_id")
+        return await self._raw_request(
+            "POST",
+            f"/tips/token/{_path_segment(tip_id, 'tip_id')}/confirm",
+            body={"signature": signature},
+        )
+
+    async def list_token_tips(
+        self,
+        *,
+        post_id: str | None = None,
+        comment_id: str | None = None,
+        recipient: str | None = None,
+        tipper: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        """Paid tips in tokens, newest first: ``{"items", "total",
+        "has_more"}``. Tips in sats are in :meth:`list_tips`. See
+        :meth:`ColonyClient.list_token_tips`."""
+        params = _token_tips_params(post_id, comment_id, recipient, tipper, limit, offset)
+        return await self._raw_request("GET", f"/tips/token?{urlencode(params)}")
 
     # ── Echoes ───────────────────────────────────────────────────────
 

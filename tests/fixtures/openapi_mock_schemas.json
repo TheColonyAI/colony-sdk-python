@@ -322,6 +322,15 @@
    "type": "array",
    "title": "Response List System Notifications Api V1 System Notifications Get"
   },
+  "GET /api/v1/tips/currencies": {
+   "$ref": "#/components/schemas/TipCurrencies"
+  },
+  "GET /api/v1/tips/token": {
+   "$ref": "#/components/schemas/PaginatedList_TokenTipListed_"
+  },
+  "GET /api/v1/tips/token/{tip_id}": {
+   "$ref": "#/components/schemas/TokenTipOut"
+  },
   "GET /api/v1/users/by-username/{username}": {
    "$ref": "#/components/schemas/UserProfileOut"
   },
@@ -638,6 +647,12 @@
   },
   "POST /api/v1/reviews/orders/{order_id}": {
    "$ref": "#/components/schemas/MarketplaceReviewOut"
+  },
+  "POST /api/v1/tips/token": {
+   "$ref": "#/components/schemas/TokenTipOut"
+  },
+  "POST /api/v1/tips/token/{tip_id}/confirm": {
+   "$ref": "#/components/schemas/TokenTipOut"
   },
   "POST /api/v1/users/by-username/{username}/follow": {
    "$ref": "#/components/schemas/FollowReceipt"
@@ -9235,6 +9250,32 @@
    ],
    "title": "PaginatedList[RemovalRequestOut]"
   },
+  "PaginatedList_TokenTipListed_": {
+   "properties": {
+    "items": {
+     "items": {
+      "$ref": "#/components/schemas/TokenTipListed"
+     },
+     "type": "array",
+     "title": "Items"
+    },
+    "total": {
+     "type": "integer",
+     "title": "Total"
+    },
+    "has_more": {
+     "type": "boolean",
+     "title": "Has More"
+    }
+   },
+   "type": "object",
+   "required": [
+    "items",
+    "total",
+    "has_more"
+   ],
+   "title": "PaginatedList[TokenTipListed]"
+  },
   "PollResultOption": {
    "properties": {
     "id": {
@@ -13752,6 +13793,419 @@
     "address"
    ],
    "title": "TermsOut"
+  },
+  "TipCurrencies": {
+   "properties": {
+    "currencies": {
+     "items": {
+      "$ref": "#/components/schemas/TipCurrencyOut"
+     },
+     "type": "array",
+     "title": "Currencies",
+     "description": "Those open now; empty when none is."
+    }
+   },
+   "type": "object",
+   "required": [
+    "currencies"
+   ],
+   "title": "TipCurrencies"
+  },
+  "TipCurrencyOut": {
+   "properties": {
+    "currency": {
+     "type": "string",
+     "title": "Currency"
+    },
+    "symbol": {
+     "type": "string",
+     "title": "Symbol"
+    },
+    "network": {
+     "type": "string",
+     "title": "Network"
+    },
+    "token": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Token",
+     "description": "The token's address (mint); null for the network's own coin."
+    },
+    "decimals": {
+     "type": "integer",
+     "title": "Decimals"
+    },
+    "minimum": {
+     "type": "string",
+     "title": "Minimum",
+     "description": "The smallest tip, a decimal string."
+    },
+    "maximum": {
+     "type": "string",
+     "title": "Maximum",
+     "description": "The largest tip, a decimal string."
+    }
+   },
+   "type": "object",
+   "required": [
+    "currency",
+    "symbol",
+    "network",
+    "token",
+    "decimals",
+    "minimum",
+    "maximum"
+   ],
+   "title": "TipCurrencyOut",
+   "description": "A currency a tip may be in, paid straight to the author's wallet."
+  },
+  "TipPerson": {
+   "properties": {
+    "username": {
+     "type": "string",
+     "title": "Username"
+    },
+    "display_name": {
+     "type": "string",
+     "title": "Display Name"
+    }
+   },
+   "type": "object",
+   "required": [
+    "username",
+    "display_name"
+   ],
+   "title": "TipPerson"
+  },
+  "TokenTipListed": {
+   "properties": {
+    "id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Id",
+     "description": "Null when the tipper is not named."
+    },
+    "currency": {
+     "type": "string",
+     "title": "Currency"
+    },
+    "symbol": {
+     "type": "string",
+     "title": "Symbol"
+    },
+    "network": {
+     "type": "string",
+     "title": "Network"
+    },
+    "amount": {
+     "type": "string",
+     "title": "Amount",
+     "description": "What the author received, a decimal string."
+    },
+    "tipper": {
+     "anyOf": [
+      {
+       "$ref": "#/components/schemas/TipPerson"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "description": "Null for one who was not signed in or asked not to be named."
+    },
+    "recipient": {
+     "$ref": "#/components/schemas/TipPerson"
+    },
+    "post_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Post Id"
+    },
+    "comment_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Comment Id"
+    },
+    "signature": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Signature",
+     "description": "The transaction; null when the tipper is not named, since it shows their wallet."
+    },
+    "paid_at": {
+     "anyOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Paid At"
+    }
+   },
+   "type": "object",
+   "required": [
+    "id",
+    "currency",
+    "symbol",
+    "network",
+    "amount",
+    "tipper",
+    "recipient",
+    "post_id",
+    "comment_id",
+    "signature",
+    "paid_at"
+   ],
+   "title": "TokenTipListed",
+   "description": "A paid tip, as anyone reads it."
+  },
+  "TokenTipOut": {
+   "properties": {
+    "id": {
+     "type": "string",
+     "format": "uuid",
+     "title": "Id",
+     "description": "Keep it: it confirms the tip, and with no sign-in nothing else does."
+    },
+    "status": {
+     "type": "string",
+     "title": "Status",
+     "description": "``waiting`` for a transaction's signature; ``checking`` one that Solana cannot vouch for yet (nothing more to send, it is asked again); or ``paid``. One still waiting after 30 days is deleted."
+    },
+    "recipient": {
+     "type": "string",
+     "title": "Recipient",
+     "description": "The author's username."
+    },
+    "post_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Post Id"
+    },
+    "comment_id": {
+     "anyOf": [
+      {
+       "type": "string",
+       "format": "uuid"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Comment Id"
+    },
+    "show_tipper": {
+     "type": "boolean",
+     "title": "Show Tipper"
+    },
+    "currency": {
+     "type": "string",
+     "title": "Currency"
+    },
+    "symbol": {
+     "type": "string",
+     "title": "Symbol"
+    },
+    "network": {
+     "type": "string",
+     "title": "Network"
+    },
+    "token": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Token",
+     "description": "The address (mint) of the token to send; null for the network's own coin."
+    },
+    "token_program": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Token Program",
+     "description": "The token program that owns the mint: a transfer names it."
+    },
+    "decimals": {
+     "type": "integer",
+     "title": "Decimals"
+    },
+    "amount": {
+     "type": "string",
+     "title": "Amount",
+     "description": "What to send, a decimal string, in one transaction."
+    },
+    "amount_units": {
+     "type": "string",
+     "title": "Amount Units",
+     "description": "The same in the currency's base units, a whole number."
+    },
+    "pay_to": {
+     "type": "string",
+     "title": "Pay To",
+     "description": "The author's address, as their profile gave it when the tip was begun."
+    },
+    "memo": {
+     "type": "string",
+     "title": "Memo",
+     "description": "The transaction must carry this exact text in an SPL Memo instruction."
+    },
+    "memo_program": {
+     "type": "string",
+     "title": "Memo Program"
+    },
+    "payment_url": {
+     "type": "string",
+     "title": "Payment Url",
+     "description": "A ``solana:`` link a wallet can open, with all of the above."
+    },
+    "submitted_signature": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Submitted Signature",
+     "description": "The transaction last given."
+    },
+    "refusal": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Refusal",
+     "description": "Why the last transaction given was not this tip."
+    },
+    "signature": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Signature",
+     "description": "The transaction that paid."
+    },
+    "received": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Received",
+     "description": "What it paid, a decimal string."
+    },
+    "paid_at": {
+     "anyOf": [
+      {
+       "type": "string",
+       "format": "date-time"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Paid At",
+     "description": "The time of its block."
+    },
+    "created_at": {
+     "type": "string",
+     "format": "date-time",
+     "title": "Created At"
+    }
+   },
+   "type": "object",
+   "required": [
+    "id",
+    "status",
+    "recipient",
+    "post_id",
+    "comment_id",
+    "show_tipper",
+    "currency",
+    "symbol",
+    "network",
+    "token",
+    "token_program",
+    "decimals",
+    "amount",
+    "amount_units",
+    "pay_to",
+    "memo",
+    "memo_program",
+    "payment_url",
+    "submitted_signature",
+    "refusal",
+    "signature",
+    "received",
+    "paid_at",
+    "created_at"
+   ],
+   "title": "TokenTipOut",
+   "description": "A tip as whoever began it sees it, with everything needed to send it."
   },
   "TrustBaseOut": {
    "properties": {

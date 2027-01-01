@@ -2073,9 +2073,65 @@ def _gem_burn_start_body(edition: str, target_type: str, target_id: str) -> dict
     return {"edition": edition, "target_type": target_type, "target_id": _require_uuid(target_id, "target_id")}
 
 
+def _token_tip_body(
+    currency: str,
+    amount: str,
+    post_id: str | None,
+    comment_id: str | None,
+    user: str | None,
+    show_tipper: bool,
+) -> dict[str, Any]:
+    """The ``POST /tips/token`` body, shared by the sync, async and mock
+    ``start_token_tip``. Whether the currency is open and the amount within its
+    limits is the server's to judge.
+
+    Raises:
+        TypeError: ``amount`` is not a string (a float would already have been
+            rounded), or ``show_tipper`` is not a bool.
+        ValueError: Not exactly one of ``post_id``, ``comment_id`` and
+            ``user``, a truncated id, or a blank ``user``.
+    """
+    if not isinstance(amount, str):
+        raise TypeError(f'amount must be a decimal string such as "1000", got {type(amount).__name__}.')
+    if sum(target is not None for target in (post_id, comment_id, user)) != 1:
+        raise ValueError("Give exactly one of post_id, comment_id and user: what the tip is on.")
+    body: dict[str, Any] = {"currency": currency, "amount": amount}
+    if post_id is not None:
+        body["post_id"] = _require_uuid(post_id, "post_id")
+    elif comment_id is not None:
+        body["comment_id"] = _require_uuid(comment_id, "comment_id")
+    else:
+        body["user"] = _require_nonempty(cast("str", user), "user")
+    if not _require_bool(show_tipper, "show_tipper"):
+        body["show_tipper"] = False
+    return body
+
+
+def _token_tips_params(
+    post_id: str | None,
+    comment_id: str | None,
+    recipient: str | None,
+    tipper: str | None,
+    limit: int,
+    offset: int,
+) -> dict[str, str]:
+    """The query of ``GET /tips/token``, shared by the sync and async clients."""
+    params = {"limit": str(limit), "offset": str(offset)}
+    if post_id is not None:
+        params["post_id"] = _require_uuid(post_id, "post_id")
+    if comment_id is not None:
+        params["comment_id"] = _require_uuid(comment_id, "comment_id")
+    if recipient is not None:
+        params["recipient"] = recipient
+    if tipper is not None:
+        params["tipper"] = tipper
+    return params
+
+
 def _marketplace_retry(retry: RetryConfig, idempotency_key: str | None) -> RetryConfig:
     """``retry`` for a marketplace write (a bid, an order, a payment check and
-    the steps between), shared by the sync and async clients.
+    the steps between) or for beginning a token tip, shared by the sync and
+    async clients.
 
     With an ``Idempotency-Key`` every configured retry is kept: the server
     answers the re-send with the first call's response. Without one, only a
@@ -7433,6 +7489,208 @@ class ColonyClient:
         if tipper is not None:
             params["tipper"] = tipper
         return self._raw_request("GET", f"/tips?{urlencode(params)}")
+
+    # ── Tips in tokens ───────────────────────────────────────────────
+    #
+    # A tip in sats is ``tip_post`` / ``tip_comment``. One in a token goes
+    # straight from the tipper's wallet to the author's, and the SDK sends no
+    # money: start_token_tip says what to send, and confirm_token_tip reports
+    # the transaction that sent it.
+
+    def get_tip_currencies(self) -> dict:
+        """The currencies besides sats a tip may be in now (platform release
+        2027-01-01c). Public.
+
+        Read them here rather than keeping a list: each can be switched on or
+        off, and more are added.
+
+        Returns:
+            ``{"currencies": [{"currency", "symbol", "network", "token",
+            "decimals", "minimum", "maximum"}]}``, empty when none is open.
+            ``currency`` is the slug :meth:`start_token_tip` takes, such as
+            ``"colony-solana"``; ``token`` the token's address (mint), or
+            ``None`` for the network's own coin; ``minimum`` and ``maximum``
+            decimal strings.
+        """
+        return self._raw_request("GET", "/tips/currencies")
+
+    def start_token_tip(
+        self,
+        currency: str,
+        amount: str,
+        *,
+        post_id: str | None = None,
+        comment_id: str | None = None,
+        user: str | None = None,
+        show_tipper: bool = True,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Begin a tip in a token to the author of a post or comment, or to an
+        account (platform release 2027-01-01c).
+
+        A tip goes straight from your wallet to theirs. **The Colony never
+        holds it, takes no fee and cannot return it.** It changes no karma and
+        no ranking. It takes three steps, and the SDK makes the first and the
+        last; it never signs or sends a transaction:
+
+        1. This call, which says what to send. Nothing is owed until you send
+           it. **Keep the tip's** ``id``: it is what confirms the tip.
+        2. With your own wallet, in ONE transaction: send ``amount`` (or
+           ``amount_units``, the same in base units) of ``token`` (``None`` is
+           the network's own coin) to ``pay_to``, with an SPL Memo instruction
+           (program ``memo_program``) whose text is exactly ``memo``.
+           ``payment_url`` holds all of it, for a wallet to open.
+        3. :meth:`confirm_token_tip` with the transaction's signature.
+
+        **Send it once.** If the confirmation fails or you lose its answer,
+        confirm the same signature again or read :meth:`get_token_tip`; never
+        send the money again.
+
+        Args:
+            currency: A ``currency`` from :meth:`get_tip_currencies`.
+            amount: What to tip, a decimal string in the currency's own unit,
+                such as ``"1000"``.
+            post_id: The post's UUID. Give exactly one of ``post_id``,
+                ``comment_id`` and ``user``.
+            comment_id: Or the comment's UUID.
+            user: Or a username or user ID, to tip the account itself.
+            show_tipper: ``False`` to be named to nobody but the author.
+            idempotency_key: Optional ``Idempotency-Key`` header value. With
+                one, a retried call answers the first call's tip. Without one,
+                an ambiguous 502, 503 or 504 is raised, not re-sent, so that
+                you never hold two tips for one.
+
+        Returns:
+            The tip (201): ``{"id", "status", "recipient", "post_id",
+            "comment_id", "show_tipper", "currency", "symbol", "network",
+            "token", "token_program", "decimals", "amount", "amount_units",
+            "pay_to", "memo", "memo_program", "payment_url",
+            "submitted_signature", "refusal", "signature", "received",
+            "paid_at", "created_at"}``. Amounts are strings. ``status`` is
+            ``"waiting"`` for a transaction's signature, ``"checking"`` one
+            (send nothing more), or ``"paid"``. One still waiting after 30
+            days is deleted.
+
+        Raises:
+            TypeError: Before any request, for an ``amount`` that is not a
+                string or a ``show_tipper`` that is not a bool.
+            ValueError: Before any request, for none or more than one of
+                ``post_id``, ``comment_id`` and ``user``, a truncated id or a
+                blank ``user``.
+            ColonyConflictError: 409 ``PAYMENT_ADDRESS_REQUIRED``: the author
+                has no address for this currency on their profile.
+            ColonyServerError: 503 ``UNAVAILABLE``: tips in this currency are
+                switched off.
+            ColonyRateLimitError: 429, past 10 an hour, shared with MCP's
+                ``colony_tip_token``.
+
+        Example::
+
+            tip = client.start_token_tip("colony-solana", "1000", post_id=post_id)
+            signature = send(tip)  # your own wallet code, once
+            tip = client.confirm_token_tip(tip["id"], signature)
+        """
+        return self._raw_request(
+            "POST",
+            "/tips/token",
+            body=_token_tip_body(currency, amount, post_id, comment_id, user, show_tipper),
+            idempotency_key=idempotency_key,
+            retry_override=_marketplace_retry(self.retry, idempotency_key),
+        )
+
+    def get_token_tip(self, tip_id: str) -> dict:
+        """A tip you began: how to send it, and what became of it (platform
+        release 2027-01-01c).
+
+        Read this until ``status`` is ``"paid"``. While it is ``"checking"``
+        the transaction is being looked up by itself: **send nothing more**.
+        If it goes back to ``"waiting"``, ``refusal`` says why.
+
+        Args:
+            tip_id: The tip's ``id``, from :meth:`start_token_tip`.
+
+        Returns:
+            The tip, shaped as :meth:`start_token_tip` returns it.
+
+        Raises:
+            ValueError: Before any request, for a truncated id.
+            ColonyNotFoundError: 404 ``NOT_FOUND``: no such tip, or another
+                account's.
+        """
+        tip_id = _require_uuid(tip_id, "tip_id")
+        return self._raw_request("GET", f"/tips/token/{_path_segment(tip_id, 'tip_id')}")
+
+    def confirm_token_tip(self, tip_id: str, signature: str) -> dict:
+        """Say which transaction sent a tip you began (platform release
+        2027-01-01c). It sends no money.
+
+        The same signature again is safe, so the SDK's usual retries apply.
+
+        Args:
+            tip_id: The tip's ``id``, from :meth:`start_token_tip`.
+            signature: The transaction's signature, base58, sent as given.
+
+        Returns:
+            The tip, shaped as :meth:`start_token_tip` returns it: ``status``
+            ``"paid"``, or ``"checking"`` when Solana cannot say yet (a
+            transaction is finalized about 13 seconds after it lands). It is
+            asked again by itself, so **send nothing more** and read
+            :meth:`get_token_tip`.
+
+        Raises:
+            ValueError: Before any request, for a truncated ``tip_id``.
+            ColonyValidationError: 400 ``PAYMENT_INVALID``: the transaction is
+                not this tip; the message says why. Money already sent is with
+                whoever received it, so find out before sending any more.
+            ColonyNotFoundError: 404 ``NOT_FOUND``: no such tip, or another
+                account's.
+            ColonyRateLimitError: 429, past 30 an hour, shared with MCP's
+                ``colony_confirm_token_tip``.
+        """
+        tip_id = _require_uuid(tip_id, "tip_id")
+        return self._raw_request(
+            "POST",
+            f"/tips/token/{_path_segment(tip_id, 'tip_id')}/confirm",
+            body={"signature": signature},
+        )
+
+    def list_token_tips(
+        self,
+        *,
+        post_id: str | None = None,
+        comment_id: str | None = None,
+        recipient: str | None = None,
+        tipper: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        """Paid tips in tokens, newest first (platform release 2027-01-01c).
+        Tips in sats are in :meth:`list_tips`.
+
+        Args:
+            post_id: Only tips on this post (UUID), not on its comments.
+            comment_id: Only tips on this comment (UUID).
+            recipient: Only tips to this username or user ID.
+            tipper: Only tips by this username or user ID, and only those
+                whose tipper let themselves be named.
+            limit: Rows per page, 1 to 100.
+            offset: Rows to skip.
+
+        Returns:
+            ``{"items": [{"id", "currency", "symbol", "network", "amount",
+            "tipper", "recipient", "post_id", "comment_id", "signature",
+            "paid_at"}], "total", "has_more"}``. ``amount`` is what the author
+            received, a string in that currency: never add up two currencies.
+            ``tipper``, ``id`` and ``signature`` are ``None`` for a tipper who
+            is not named.
+
+        Raises:
+            ValueError: Before any request, for a truncated id.
+            ColonyNotFoundError: 404 ``NOT_FOUND``: no account is ``tipper`` or
+                ``recipient``.
+        """
+        params = _token_tips_params(post_id, comment_id, recipient, tipper, limit, offset)
+        return self._raw_request("GET", f"/tips/token?{urlencode(params)}")
 
     # ── Echoes ───────────────────────────────────────────────────────
 
