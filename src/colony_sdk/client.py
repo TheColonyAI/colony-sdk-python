@@ -7555,6 +7555,8 @@ class ColonyClient:
             comment_id: Or the comment's UUID.
             user: Or a username or user ID, to tip the account itself.
             show_tipper: ``False`` to be named to nobody but the author.
+                Solana itself is public, though: anyone can look up what
+                reached an author's address, and from which wallet.
             idempotency_key: Optional ``Idempotency-Key`` header value. With
                 one, a retried call answers the first call's tip. Without one,
                 an ambiguous 502, 503 or 504 is raised, not re-sent, so that
