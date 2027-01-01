@@ -494,6 +494,10 @@ while tip["status"] == "checking":  # send nothing more
 print(tip["status"], tip["refusal"])  # "paid", or "waiting" and why it was refused
 ```
 
+**Solana is public.** `show_tipper=False` keeps your name from everyone but the
+author, but anyone can look up what reached an author's address, and from which
+wallet.
+
 **Never send a tip twice.** If confirming fails or its answer is lost, confirm
 the same signature again, which is safe, or read `get_token_tip`.
 
