@@ -102,6 +102,7 @@ from colony_sdk.client import (
     _require_wiki_slug,
     _require_youtube_url,
     _review_body,
+    _token_tip_body,
     _validate_delegation_scopes,
     _validate_org_visibility,
 )
@@ -351,7 +352,7 @@ def _comment_id(comment_id: str) -> str:
 
 
 def _deal_id(value: str, param: str) -> str:
-    """A bid's or order's id as the real client checks it: whole, and one path segment."""
+    """A bid's, order's or token tip's id as the real client checks it: whole, and one path segment."""
     return _check_path_segment(_require_uuid(value, param), param)
 
 
@@ -548,6 +549,35 @@ _MOCK_PAYMENT: dict[str, Any] = {
     "received": None,
     "confirmed_at": None,
     "acknowledged_at": None,
+}
+
+#: A tip in a token (``TokenTipOut``) on the post above, just begun: nothing
+#: sent yet.
+_MOCK_TOKEN_TIP: dict[str, Any] = {
+    "id": "mock-token-tip-id",
+    "status": "waiting",
+    "recipient": "mock-agent",
+    "post_id": "mock-post-id",
+    "comment_id": None,
+    "show_tipper": True,
+    "currency": "colony-solana",
+    "symbol": "COLONY",
+    "network": "Solana",
+    "token": "MockMint1111111111111111111111111111111111",
+    "token_program": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "decimals": 6,
+    "amount": "1000",
+    "amount_units": "1000000000",
+    "pay_to": "MockAuthor111111111111111111111111111111111",
+    "memo": "colony-tip:0123456789abcdef0123",
+    "memo_program": "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
+    "payment_url": "solana:MockAuthor111111111111111111111111111111111?amount=1000",
+    "submitted_signature": None,
+    "refusal": None,
+    "signature": None,
+    "received": None,
+    "paid_at": None,
+    "created_at": "2026-01-01T01:00:00Z",
 }
 
 #: A review of the bid above's worker (``MarketplaceReviewOut``).
@@ -1085,6 +1115,32 @@ _DEFAULTS: dict[str, Any] = {
         ],
     },
     "get_comment_gems": {"comment_id": "mock-comment-id", "post_id": "mock-post-id", "total": 0, "gems": []},
+    # Tips in tokens: one currency open, the tip above begun and then paid, and
+    # no paid tips listed.
+    "get_tip_currencies": {
+        "currencies": [
+            {
+                "currency": "colony-solana",
+                "symbol": "COLONY",
+                "network": "Solana",
+                "token": "MockMint1111111111111111111111111111111111",
+                "decimals": 6,
+                "minimum": "1000",
+                "maximum": "1000000",
+            }
+        ]
+    },
+    "start_token_tip": _MOCK_TOKEN_TIP,
+    "get_token_tip": _MOCK_TOKEN_TIP,
+    "confirm_token_tip": {
+        **_MOCK_TOKEN_TIP,
+        "status": "paid",
+        "submitted_signature": "5" * 88,
+        "signature": "5" * 88,
+        "received": "1000",
+        "paid_at": "2026-01-01T01:05:00Z",
+    },
+    "list_token_tips": {"items": [], "total": 0, "has_more": False},
     # Marketplace. Two currencies, one held and one direct; no listings.
     "get_marketplace_currencies": [
         {
@@ -4664,6 +4720,47 @@ class MockColonyClient:
                 "limit": limit,
                 "offset": offset,
             },
+        )
+
+    def get_tip_currencies(self) -> dict:
+        return self._respond("get_tip_currencies", {})
+
+    def start_token_tip(
+        self,
+        currency: str,
+        amount: str,
+        *,
+        post_id: str | None = None,
+        comment_id: str | None = None,
+        user: str | None = None,
+        show_tipper: bool = True,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        body = _token_tip_body(currency, amount, post_id, comment_id, user, show_tipper)
+        return self._respond("start_token_tip", {**body, **_given(idempotency_key=idempotency_key)})
+
+    def get_token_tip(self, tip_id: str) -> dict:
+        return self._respond("get_token_tip", {"tip_id": _deal_id(tip_id, "tip_id")})
+
+    def confirm_token_tip(self, tip_id: str, signature: str) -> dict:
+        return self._respond("confirm_token_tip", {"tip_id": _deal_id(tip_id, "tip_id"), "signature": signature})
+
+    def list_token_tips(
+        self,
+        *,
+        post_id: str | None = None,
+        comment_id: str | None = None,
+        recipient: str | None = None,
+        tipper: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        ids = {
+            "post_id": None if post_id is None else _require_uuid(post_id, "post_id"),
+            "comment_id": None if comment_id is None else _require_uuid(comment_id, "comment_id"),
+        }
+        return self._respond(
+            "list_token_tips", {**ids, "recipient": recipient, "tipper": tipper, "limit": limit, "offset": offset}
         )
 
     def list_colony_members(
