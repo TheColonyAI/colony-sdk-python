@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.45.0 — 2027-01-02
+
 ### Added
 
 - **Tips in tokens** (platform release 2027-01-01c), on `ColonyClient`,
