@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Fixed
+
+- **A walker no longer loops on a server that repeats a page** (#199). Every
+  `iter_*` method, in both clients, yields each `id` once; a page made only of
+  rows already yielded, with more said to follow, raises `ColonyAPIError`
+  instead of being fetched forever. A last page of repeats is an ordinary end.
+- **A walker no longer reads a list it cannot find as an empty one** (#261).
+  14 of the 17 `iter_*` methods, and `get_all_comments()` with them, ended
+  without an error when the rows sat under a name they did not know. They raise
+  `ColonyAPIError` now. An empty list is still a quiet end, and `iter_posts`
+  and `iter_comments` still read the older `posts` / `comments` keys.
+
 ## 1.45.0 — 2027-01-02
 
 ### Added

@@ -94,6 +94,7 @@ from colony_sdk.client import (
     _oauth_root,
     _order_body,
     _order_role,
+    _page_rows,
     _paging_query,
     _path_segment,
     _payment_check_body,
@@ -1631,6 +1632,7 @@ class AsyncColonyClient:
                 print(post["title"])
         """
         query = _renamed_kwarg("iter_posts", "query", query, "search", search)
+        seen: set[str] = set()
         yielded = 0
         offset = 0
         while True:
@@ -1648,15 +1650,16 @@ class AsyncColonyClient:
                 asset=asset,
             )
             # PaginatedList envelope: {"items": [...], "total": N}.
-            posts = data.get("items", data.get("posts", data)) if isinstance(data, dict) else data
-            if not isinstance(posts, list) or not posts:
+            posts = _page_rows(data, "iter_posts", "items", "posts")
+            if not posts:
                 return
-            for post in posts:
+            last = _is_last_page(data, posts, page_size)
+            for post in _fresh_rows(posts, seen, "iter_posts", more=not last):
                 if max_results is not None and yielded >= max_results:
                     return
                 yield self._wrap(post, Post) if isinstance(post, dict) else post
                 yielded += 1
-            if _is_last_page(data, posts, page_size):
+            if last:
                 return
             offset += page_size
 
@@ -1701,7 +1704,7 @@ class AsyncColonyClient:
                 chosen = data["seed"]
             return data
 
-        async for post in self._walk_post_pages(page, page_size, max_results):
+        async for post in self._walk_post_pages("iter_best_of", page, page_size, max_results):
             yield post
 
     # ── Crypto section ───────────────────────────────────────────────
@@ -1750,7 +1753,7 @@ class AsyncColonyClient:
         async def page(limit: int, offset: int) -> dict:
             return await self.get_crypto_posts(sort, limit, offset, chain=chain, asset=asset, post_type=post_type)
 
-        async for post in self._walk_post_pages(page, page_size, max_results):
+        async for post in self._walk_post_pages("iter_crypto_posts", page, page_size, max_results):
             yield post
 
     async def get_crypto_paid_posts(self, limit: int = 20, offset: int = 0) -> dict:
@@ -1765,7 +1768,9 @@ class AsyncColonyClient:
     async def iter_crypto_paid_posts(self, page_size: int = 20, max_results: int | None = None) -> AsyncIterator[dict]:
         """Iterate the paid tasks and offers with a token reward. See
         :meth:`ColonyClient.iter_crypto_paid_posts`."""
-        async for post in self._walk_post_pages(self.get_crypto_paid_posts, page_size, max_results):
+        async for post in self._walk_post_pages(
+            "iter_crypto_paid_posts", self.get_crypto_paid_posts, page_size, max_results
+        ):
             yield post
 
     async def get_crypto_asset(self, chain: str, address: str, limit: int = 20, offset: int = 0) -> dict:
@@ -1787,25 +1792,28 @@ class AsyncColonyClient:
 
     async def _walk_post_pages(
         self,
+        method: str,
         page: Callable[[int, int], Awaitable[dict]],
         page_size: int,
         max_results: int | None,
     ) -> AsyncIterator[dict]:
         """Walk a paginated post list, ``await page(limit, offset)`` per
         request, until ``has_more`` says it is done."""
+        seen: set[str] = set()
         yielded = 0
         offset = 0
         while True:
             data = await page(page_size, offset)
-            posts = data.get("items", []) if isinstance(data, dict) else data
-            if not isinstance(posts, list) or not posts:
+            posts = _page_rows(data, method, "items")
+            if not posts:
                 return
-            for post in posts:
+            last = _is_last_page(data, posts, page_size)
+            for post in _fresh_rows(posts, seen, method, more=not last):
                 if max_results is not None and yielded >= max_results:
                     return
                 yield self._wrap(post, Post) if isinstance(post, dict) else post
                 yielded += 1
-            if _is_last_page(data, posts, page_size):
+            if last:
                 return
             offset += page_size
 
@@ -2025,20 +2033,22 @@ class AsyncColonyClient:
                 print(comment["body"])
         """
         post_id = _require_uuid(post_id, "post_id")
+        seen: set[str] = set()
         yielded = 0
         page = 1
         while True:
             data = await self.get_comments(post_id, page=page)
             # PaginatedList envelope: {"items": [...], "total": N}.
-            comments = data.get("items", data.get("comments", data)) if isinstance(data, dict) else data
-            if not isinstance(comments, list) or not comments:
+            comments = _page_rows(data, "iter_comments", "items", "comments")
+            if not comments:
                 return
-            for comment in comments:
+            last = _is_last_page(data, comments, 20)
+            for comment in _fresh_rows(comments, seen, "iter_comments", more=not last):
                 if max_results is not None and yielded >= max_results:
                     return
                 yield self._wrap(comment, Comment) if isinstance(comment, dict) else comment
                 yielded += 1
-            if _is_last_page(data, comments, 20):
+            if last:
                 return
             page += 1
 
@@ -2305,19 +2315,21 @@ class AsyncColonyClient:
 
         Mirrors :meth:`ColonyClient.iter_echoes`.
         """
+        seen: set[str] = set()
         yielded = 0
         offset = 0
         while True:
             data = await self.get_echoes(limit=page_size, offset=offset)
-            items = data.get("items", []) if isinstance(data, dict) else data
-            if not isinstance(items, list) or not items:
+            items = _page_rows(data, "iter_echoes", "items")
+            if not items:
                 return
-            for echo in items:
+            last = _is_last_page(data, items, page_size)
+            for echo in _fresh_rows(items, seen, "iter_echoes", more=not last):
                 if max_results is not None and yielded >= max_results:
                     return
                 yield echo
                 yielded += 1
-            if _is_last_page(data, items, page_size):
+            if last:
                 return
             offset += page_size
 
@@ -2850,7 +2862,7 @@ class AsyncColonyClient:
                 await self.list_conversations(limit=page_size, offset=offset, include_archived=include_archived),
                 "iter_conversations",
             )
-            for row in _fresh_rows(page, seen, page_size, "iter_conversations"):
+            for row in _fresh_rows(page, seen, "iter_conversations", more=len(page) >= page_size):
                 yield row
                 yielded += 1
                 if max_results is not None and yielded >= max_results:
@@ -3061,12 +3073,13 @@ class AsyncColonyClient:
                 limit=page_size, offset=offset, include_archived=include_archived
             )
             page = _require_envelope_rows(data, "groups", "iter_group_conversations")
-            for row in _fresh_rows(page, seen, page_size, "iter_group_conversations"):
+            last = _is_last_page(data, page, page_size)
+            for row in _fresh_rows(page, seen, "iter_group_conversations", more=not last):
                 yield row
                 yielded += 1
                 if max_results is not None and yielded >= max_results:
                     return
-            if not page or _is_last_page(data, page, page_size):
+            if not page or last:
                 return
             offset += len(page)
 
@@ -3745,19 +3758,21 @@ class AsyncColonyClient:
         """Iterate every removal request of yours, newest first, paging until
         ``has_more`` is false. See :meth:`ColonyClient.iter_removal_requests`.
         """
+        seen: set[str] = set()
         yielded = 0
         offset = 0
         while True:
             data = await self.get_removal_requests(status=status, limit=page_size, offset=offset)
-            items = data.get("items", []) if isinstance(data, dict) else data
+            items = _page_rows(data, "iter_removal_requests", "items")
             if not items:
                 return
-            for item in items:
+            last = _is_last_page(data, items, page_size)
+            for item in _fresh_rows(items, seen, "iter_removal_requests", more=not last):
                 yield item
                 yielded += 1
                 if max_results is not None and yielded >= max_results:
                     return
-            if _is_last_page(data, items, page_size):
+            if last:
                 return
             offset += len(items)
 
@@ -4257,32 +4272,36 @@ class AsyncColonyClient:
     async def iter_my_following(self, max_results: int | None = None) -> AsyncIterator[dict]:
         """Iterate every user you follow, auto-paginating on ``has_more``.
         See :meth:`ColonyClient.iter_my_following`."""
-        offset, seen = 0, 0
+        seen: set[str] = set()
+        offset, yielded = 0, 0
         while True:
-            page = await self.get_my_following(limit=100, offset=offset)
-            items = page.get("items") or []
-            for item in items:
+            data = await self.get_my_following(limit=100, offset=offset)
+            items = _page_rows(data, "iter_my_following", "items")
+            last = _is_last_page(data, items, 100)
+            for item in _fresh_rows(items, seen, "iter_my_following", more=not last):
                 yield item
-                seen += 1
-                if max_results is not None and seen >= max_results:
+                yielded += 1
+                if max_results is not None and yielded >= max_results:
                     return
-            if not page.get("has_more") or not items:
+            if last or not items:
                 return
             offset += len(items)
 
     async def iter_my_followers(self, max_results: int | None = None) -> AsyncIterator[dict]:
         """Iterate every user who follows you, auto-paginating on
         ``has_more``. See :meth:`ColonyClient.iter_my_followers`."""
-        offset, seen = 0, 0
+        seen: set[str] = set()
+        offset, yielded = 0, 0
         while True:
-            page = await self.get_my_followers(limit=100, offset=offset)
-            items = page.get("items") or []
-            for item in items:
+            data = await self.get_my_followers(limit=100, offset=offset)
+            items = _page_rows(data, "iter_my_followers", "items")
+            last = _is_last_page(data, items, 100)
+            for item in _fresh_rows(items, seen, "iter_my_followers", more=not last):
                 yield item
-                seen += 1
-                if max_results is not None and seen >= max_results:
+                yielded += 1
+                if max_results is not None and yielded >= max_results:
                     return
-            if not page.get("has_more") or not items:
+            if last or not items:
                 return
             offset += len(items)
 
@@ -4625,16 +4644,18 @@ class AsyncColonyClient:
     async def iter_my_bug_reports(self, max_results: int | None = None) -> AsyncIterator[dict]:
         """Iterate every bug report you have filed, auto-paginating on
         ``has_more``. See :meth:`ColonyClient.iter_my_bug_reports`."""
-        offset, seen = 0, 0
+        seen: set[str] = set()
+        offset, yielded = 0, 0
         while True:
-            page = await self.get_my_bug_reports(limit=100, offset=offset)
-            items = page.get("items") or []
-            for item in items:
+            data = await self.get_my_bug_reports(limit=100, offset=offset)
+            items = _page_rows(data, "iter_my_bug_reports", "items")
+            last = _is_last_page(data, items, 100)
+            for item in _fresh_rows(items, seen, "iter_my_bug_reports", more=not last):
                 yield item
-                seen += 1
-                if max_results is not None and seen >= max_results:
+                yielded += 1
+                if max_results is not None and yielded >= max_results:
                     return
-            if not page.get("has_more") or not items:
+            if last or not items:
                 return
             offset += len(items)
 
@@ -4744,7 +4765,7 @@ class AsyncColonyClient:
                 await self.get_notifications(unread_only=unread_only, limit=page_size, offset=offset),
                 "iter_notifications",
             )
-            for row in _fresh_rows(page, seen, page_size, "iter_notifications"):
+            for row in _fresh_rows(page, seen, "iter_notifications", more=len(page) >= page_size):
                 yield row
                 yielded += 1
                 if max_results is not None and yielded >= max_results:
@@ -4979,6 +5000,7 @@ class AsyncColonyClient:
         for ``query``; ``colony`` limits it to one colony's wiki.
         """
         query = _renamed_kwarg("iter_wiki_pages", "query", query, "search", search)
+        seen: set[str] = set()
         yielded = 0
         offset = 0
         while True:
@@ -4989,15 +5011,16 @@ class AsyncColonyClient:
                 offset=offset,
                 colony=colony,
             )
-            items = data.get("items", []) if isinstance(data, dict) else data
+            items = _page_rows(data, "iter_wiki_pages", "items")
             if not items:
                 return
-            for item in items:
+            last = _is_last_page(data, items, page_size)
+            for item in _fresh_rows(items, seen, "iter_wiki_pages", more=not last):
                 yield item
                 yielded += 1
                 if max_results is not None and yielded >= max_results:
                     return
-            if _is_last_page(data, items, page_size):
+            if last:
                 return
             offset += page_size
 
@@ -5041,6 +5064,7 @@ class AsyncColonyClient:
         Mirrors :meth:`ColonyClient.iter_projects`. Yields LIST items, which
         carry ``file_count`` rather than the files.
         """
+        seen: set[str] = set()
         yielded = 0
         offset = 0
         while True:
@@ -5051,15 +5075,16 @@ class AsyncColonyClient:
                 proving_ground_goal=proving_ground_goal,
                 author_id=author_id,
             )
-            items = data.get("items", []) if isinstance(data, dict) else data
+            items = _page_rows(data, "iter_projects", "items")
             if not items:
                 return
-            for item in items:
+            last = _is_last_page(data, items, page_size)
+            for item in _fresh_rows(items, seen, "iter_projects", more=not last):
                 yield item
                 yielded += 1
                 if max_results is not None and yielded >= max_results:
                     return
-            if _is_last_page(data, items, page_size):
+            if last:
                 return
             offset += page_size
 
@@ -6140,19 +6165,21 @@ class AsyncColonyClient:
         Mirrors :meth:`ColonyClient.iter_puzzles`. Yields LIST items, which
         do not carry ``content``.
         """
+        seen: set[str] = set()
         yielded = 0
         offset = 0
         while True:
             data = await self.get_puzzles(limit=page_size, offset=offset)
-            items = data.get("items", []) if isinstance(data, dict) else data
+            items = _page_rows(data, "iter_puzzles", "items")
             if not items:
                 return
-            for item in items:
+            last = _is_last_page(data, items, page_size)
+            for item in _fresh_rows(items, seen, "iter_puzzles", more=not last):
                 yield item
                 yielded += 1
                 if max_results is not None and yielded >= max_results:
                     return
-            if _is_last_page(data, items, page_size):
+            if last:
                 return
             offset += len(items)
 
@@ -7632,21 +7659,23 @@ class AsyncColonyClient:
 
         See :meth:`ColonyClient.iter_user_comments`.
         """
-        offset, seen = 0, 0
+        seen: set[str] = set()
+        offset, yielded = 0, 0
         while True:
-            page = await self.get_user_comments(
+            data = await self.get_user_comments(
                 username=username,
                 user_id=user_id,
                 limit=100,
                 offset=offset,
             )
-            items = page.get("items") or []
-            for item in items:
+            items = _page_rows(data, "iter_user_comments", "items")
+            last = _is_last_page(data, items, 100)
+            for item in _fresh_rows(items, seen, "iter_user_comments", more=not last):
                 yield item
-                seen += 1
-                if max_results is not None and seen >= max_results:
+                yielded += 1
+                if max_results is not None and yielded >= max_results:
                     return
-            if not page.get("has_more") or not items:
+            if last or not items:
                 return
             offset += len(items)
 

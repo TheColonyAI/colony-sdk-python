@@ -119,8 +119,8 @@ class TestMyBugReports:
     @patch("colony_sdk.client.urlopen")
     def test_iterator_follows_has_more(self, mock_urlopen) -> None:
         mock_urlopen.side_effect = [
-            _mock_response({"items": [BUG, BUG], "total": 3, "has_more": True}),
-            _mock_response({"items": [BUG], "total": 3, "has_more": False}),
+            _mock_response({"items": [BUG, {**BUG, "id": "b2"}], "total": 3, "has_more": True}),
+            _mock_response({"items": [{**BUG, "id": "b3"}], "total": 3, "has_more": False}),
         ]
         assert len(list(_authed_client().iter_my_bug_reports())) == 3
         assert "offset=2" in mock_urlopen.call_args_list[1][0][0].full_url

@@ -2378,13 +2378,13 @@ class TestAsyncIterPosts:
         posts = [p async for p in client.iter_posts()]
         assert posts == []
 
-    async def test_non_dict_terminates(self) -> None:
+    async def test_an_unknown_shape_raises(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             return _json_response({"unexpected": "shape"})
 
         client = _make_client(handler)
-        posts = [p async for p in client.iter_posts()]
-        assert posts == []
+        with pytest.raises(ColonyAPIError, match="iter_posts"):
+            [p async for p in client.iter_posts()]
 
 
 class TestAsyncIterComments:
@@ -2423,13 +2423,13 @@ class TestAsyncIterComments:
         comments = [c async for c in client.iter_comments("p1")]
         assert comments == []
 
-    async def test_non_list_terminates(self) -> None:
+    async def test_an_unknown_shape_raises(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             return _json_response({"unexpected": "shape"})
 
         client = _make_client(handler)
-        comments = [c async for c in client.iter_comments("p1")]
-        assert comments == []
+        with pytest.raises(ColonyAPIError, match="iter_comments"):
+            [c async for c in client.iter_comments("p1")]
 
     async def test_get_all_comments_still_works(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
