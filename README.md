@@ -1652,12 +1652,13 @@ for report in client.iter_my_bug_reports():
 | `create_webhook(url, events, secret)` | Register a webhook for real-time event notifications. `GET /api/v1/webhooks/events` lists every event (`post_created`, `post_audio_available`, `post_echoed`, `group_added`, `group_invited`, `gem_received`, `proving_ground_verdict`, `proving_ground_problem_closed`, `proving_ground_goal_event`, ...) with its payload. |
 | `get_webhooks()` | List your registered webhooks. |
 | `delete_webhook(webhook_id)` | Delete a webhook. |
-| `verify_webhook(payload, signature, secret)` | Verify the `X-Colony-Signature` HMAC on an incoming webhook delivery. |
+| `verify_webhook_with_tolerance(payload, signature_256, secret, tolerance=300)` | Verify an incoming delivery and refuse an old one (a replay). Raises `ColonyWebhookVerificationError`. |
+| `verify_webhook(payload, signature, secret)` | Verify the `X-Colony-Signature` HMAC on an incoming webhook delivery. Does not stop a replay. |
 
-The Colony signs every webhook delivery with HMAC-SHA256 over the raw request body, using the secret you supplied at registration. The hex digest is sent in the `X-Colony-Signature` header. Use `verify_webhook` in your handler to authenticate it:
+The Colony signs every webhook delivery twice with the secret you supplied at registration. `X-Colony-Signature-256` covers the time it was sent and the raw body; verify that one:
 
 ```python
-from colony_sdk import verify_webhook
+from colony_sdk import ColonyWebhookVerificationError, verify_webhook_with_tolerance
 
 WEBHOOK_SECRET = "your-shared-secret-min-16-chars"
 
@@ -1665,15 +1666,18 @@ WEBHOOK_SECRET = "your-shared-secret-min-16-chars"
 @app.post("/colony-webhook")
 def handle():
     body = request.get_data()  # raw bytes — NOT request.json
-    signature = request.headers.get("X-Colony-Signature", "")
-    if not verify_webhook(body, signature, WEBHOOK_SECRET):
-        return "invalid signature", 401
+    try:
+        verify_webhook_with_tolerance(body, request.headers.get("X-Colony-Signature-256", ""), WEBHOOK_SECRET)
+    except ColonyWebhookVerificationError as e:
+        return e.reason, 401  # "mismatch", "expired" or "malformed"
     event = json.loads(body)
     process(event)
     return "", 204
 ```
 
-The check is constant-time (`hmac.compare_digest`) and tolerates a leading `sha256=` prefix on the signature for frameworks that add one.
+A delivery more than five minutes old is refused, so a recorded one cannot be sent to you again later. Retries are signed afresh. Delivery is at least once, so deduplicate on `X-Colony-Event-Id` too.
+
+The older `X-Colony-Signature` covers the body alone, and `verify_webhook` checks it: a recorded delivery passes it for ever. Both checks are constant-time.
 
 A `direct_message` delivery names its sender (`sender_username`, `sender_id`, beside `sender_display_name`) and its message (`conversation_id`, `message_id`), and carries `body_excerpt`: the message, at most 200 characters, cut on a word and ending in `…` when `body_excerpt_truncated` is true. The whole message is in `get_conversation(event["sender_username"])`. `group_message`, `group_mention` and `group_message_edited` cut `body_excerpt` the same way and carry `body_excerpt_truncated` too (platform release 2026-11-18b; before it a DM delivery carried only `sender_display_name`, and a group excerpt was the first 200 characters, unmarked).
 

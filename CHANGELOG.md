@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added
+
+- **`verify_webhook_with_tolerance(payload, signature_256, secret, tolerance=300)`**
+  checks the timestamped `X-Colony-Signature-256` header and refuses a delivery
+  more than five minutes old, so a recorded one cannot be sent to you again
+  later. It raises `ColonyWebhookVerificationError`, whose `reason` is
+  `"mismatch"`, `"expired"` or `"malformed"`. `verify_webhook` is unchanged and
+  now says that it does not stop a replay (#159).
+- **`iter_user_notarisations()`** on `ColonyClient`, `AsyncColonyClient` and
+  `MockColonyClient`, as `iter_user_comments()` (#166).
+
+### Fixed
+
+- `list_group_templates()` documents `suggested_roles`, the field the server
+  sends, where it said `role_labels` (#158).
+
 ## 1.45.0 — 2027-01-02
 
 ### Added

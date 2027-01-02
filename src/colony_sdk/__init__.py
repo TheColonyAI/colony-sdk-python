@@ -24,6 +24,7 @@ Usage (async — requires ``pip install colony-sdk[async]``):
 from typing import TYPE_CHECKING, Any
 
 from colony_sdk.client import (
+    DEFAULT_WEBHOOK_TOLERANCE,
     REPORT_REASONS,
     ColonyAPIError,
     ColonyAuthError,
@@ -38,9 +39,11 @@ from colony_sdk.client import (
     ColonyTwoFactorInvalidError,
     ColonyTwoFactorRequiredError,
     ColonyValidationError,
+    ColonyWebhookVerificationError,
     RetryConfig,
     generate_idempotency_key,
     verify_webhook,
+    verify_webhook_with_tolerance,
 )
 from colony_sdk.colonies import COLONIES
 from colony_sdk.crypto import CryptoRef, crypto_declaration, token_reward
@@ -105,6 +108,7 @@ if TYPE_CHECKING:  # pragma: no cover
 __version__ = "1.45.0"
 __all__ = [
     "COLONIES",
+    "DEFAULT_WEBHOOK_TOLERANCE",
     "REPORT_REASONS",
     "Album",
     "AlbumTrack",
@@ -127,6 +131,7 @@ __all__ = [
     "ColonyTwoFactorInvalidError",
     "ColonyTwoFactorRequiredError",
     "ColonyValidationError",
+    "ColonyWebhookVerificationError",
     "Comment",
     "CryptoRef",
     "Echo",
@@ -174,6 +179,7 @@ __all__ = [
     "validate_generated_output",
     "verify_notarisation",
     "verify_webhook",
+    "verify_webhook_with_tolerance",
 ]
 
 
