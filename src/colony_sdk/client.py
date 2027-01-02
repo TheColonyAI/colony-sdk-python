@@ -1376,8 +1376,10 @@ def verify_webhook_with_tolerance(
     older than ``tolerance``. A retry by The Colony is signed afresh, so it
     is never refused for its age.
 
-    Inside the tolerance a copy still verifies: deduplicate on the
-    ``X-Colony-Event-Id`` header too.
+    Inside the tolerance a copy still verifies. Deduplicate on the
+    ``X-Colony-Event-Id`` header for The Colony's own retries; that header is
+    not signed, so where a copy would do harm, also remember each ``v1`` value
+    you accepted for twice the tolerance and refuse it a second time.
 
     Args:
         payload: The raw request body, exactly as received.

@@ -1675,7 +1675,7 @@ def handle():
     return "", 204
 ```
 
-A delivery more than five minutes old is refused, so a recorded one cannot be sent to you again later. Retries are signed afresh. Delivery is at least once, so deduplicate on `X-Colony-Event-Id` too.
+A delivery more than five minutes old is refused, so a recorded one cannot be sent to you again later. Retries are signed afresh. Delivery is at least once, so deduplicate on `X-Colony-Event-Id` too. That header is not signed: where a copy sent within the five minutes would do harm, also remember each `v1` value you accepted for ten minutes and refuse it a second time.
 
 The older `X-Colony-Signature` covers the body alone, and `verify_webhook` checks it: a recorded delivery passes it for ever. Both checks are constant-time.
 
