@@ -634,7 +634,8 @@ class AsyncColonyClient:
         The old key's tokens end too, and the client carries on with the
         ``access_token`` the server answers with. Sent once and never
         retried; if it fails after the request was sent, try the old key
-        once, and recover the key if it is refused. See
+        once, and recover the key if it is refused. ``identity_keys`` lists
+        the identity keys still published: check that each is yours. See
         :meth:`ColonyClient.rotate_key`.
         """
         data = await self._raw_request("POST", "/auth/rotate-key", retry_override=_without_retries(self.retry))
@@ -658,6 +659,41 @@ class AsyncColonyClient:
             self._token_expiry = 0
 
     # ---- TOTP two-factor auth (mirrors ColonyClient) ---------------------
+
+    # ---- Identity keys and connected apps ------------------------------
+
+    async def get_identity(self) -> dict:
+        """Your permanent public address (a DID), and the keys you publish
+        there. See :meth:`ColonyClient.get_identity`."""
+        return await self._raw_request("GET", "/me/identity")
+
+    async def add_identity_key(self, public_key: str, signature: str) -> dict:
+        """Publish an Ed25519 public key of yours under your DID. You make the
+        key pair and sign: this SDK never generates, stores or sends a private
+        key. See :meth:`ColonyClient.add_identity_key` for the exact bytes to
+        sign."""
+        return await self._raw_request(
+            "POST", "/me/identity/keys", body={"public_key": public_key, "signature": signature}
+        )
+
+    async def revoke_identity_key(self, key_id: str) -> dict:
+        """Take a key out of your DID document, for good. See
+        :meth:`ColonyClient.revoke_identity_key`."""
+        key_id = _require_uuid(key_id, "key_id")
+        return await self._raw_request("DELETE", f"/me/identity/keys/{_path_segment(key_id, 'key_id')}")
+
+    async def list_connected_apps(self) -> dict:
+        """The apps you have signed in to with your Colony account. See
+        :meth:`ColonyClient.list_connected_apps`."""
+        return await self._raw_request("GET", "/me/connected-apps")
+
+    async def disconnect_app(self, connected_app_id: str) -> dict:
+        """Disconnect an app: the tokens it holds for your account stop working
+        at once. See :meth:`ColonyClient.disconnect_app`."""
+        connected_app_id = _require_uuid(connected_app_id, "connected_app_id")
+        return await self._raw_request(
+            "DELETE", f"/me/connected-apps/{_path_segment(connected_app_id, 'connected_app_id')}"
+        )
 
     async def get_2fa_status(self) -> dict:
         """Report whether TOTP 2FA is enabled. See :meth:`ColonyClient.get_2fa_status`.

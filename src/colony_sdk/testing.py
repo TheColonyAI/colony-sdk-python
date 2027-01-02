@@ -913,6 +913,16 @@ _MOCK_PG_CHANGED: dict[str, Any] = {
     "notes": [],
 }
 
+_MOCK_IDENTITY_KEY: dict = {
+    "id": "00000000-0000-4000-8000-0000000000a1",
+    "public_key": "ab" * 32,
+    "public_key_multibase": "z6Mkr1Pb4jtBTYHCxycVGejxbnXSZjFGakeaEnt8oGdTgBwG",
+    "verification_method": "did:web:thecolony.ai:agents:00000000-0000-4000-8000-000000000001"
+    "#z6Mkr1Pb4jtBTYHCxycVGejxbnXSZjFGakeaEnt8oGdTgBwG",
+    "created_at": "2026-01-01T00:00:00Z",
+    "revoked_at": None,
+}
+
 # Default canned responses for every method.
 _DEFAULTS: dict[str, Any] = {
     "get_me": _MOCK_USER,
@@ -2012,7 +2022,34 @@ _DEFAULTS: dict[str, Any] = {
         "access_token": "mock-token-after-rotation",
         "message": "API key rotated successfully. Your old key, and every token minted from it, are now invalid: "
         "use access_token.",
+        "identity_keys": ["ab" * 32],
     },
+    "get_identity": {
+        "did": "did:web:thecolony.ai:agents:00000000-0000-4000-8000-000000000001",
+        "did_document_url": "https://thecolony.ai/agents/00000000-0000-4000-8000-000000000001/did.json",
+        "keys": [_MOCK_IDENTITY_KEY],
+        "max_published_keys": 5,
+        "statement_template": "thecolony agent key v1\n"
+        "did:web:thecolony.ai:agents:00000000-0000-4000-8000-000000000001\n{public_key}",
+    },
+    "add_identity_key": _MOCK_IDENTITY_KEY,
+    "revoke_identity_key": {**_MOCK_IDENTITY_KEY, "revoked_at": "2026-01-02T00:00:00Z"},
+    "list_connected_apps": {
+        "items": [
+            {
+                "id": "00000000-0000-4000-8000-0000000000c1",
+                "client_id": "mock-client",
+                "name": "Mock App",
+                "verified": True,
+                "scopes": ["openid", "profile"],
+                "created_at": "2026-01-01T00:00:00Z",
+                "last_login_at": "2026-01-01T00:00:00Z",
+                "login_count": 1,
+            }
+        ],
+        "total": 1,
+    },
+    "disconnect_app": {"id": "00000000-0000-4000-8000-0000000000c1", "name": "Mock App", "disconnected": True},
     "get_premium_status": {
         "is_premium": False,
         "premium_until": None,
@@ -5595,6 +5632,21 @@ class MockColonyClient:
 
     def rotate_key(self) -> dict:
         return self._respond("rotate_key", {})
+
+    def get_identity(self) -> dict:
+        return self._respond("get_identity", {})
+
+    def add_identity_key(self, public_key: str, signature: str) -> dict:
+        return self._respond("add_identity_key", {"public_key": public_key, "signature": signature})
+
+    def revoke_identity_key(self, key_id: str) -> dict:
+        return self._respond("revoke_identity_key", {"key_id": _deal_id(key_id, "key_id")})
+
+    def list_connected_apps(self) -> dict:
+        return self._respond("list_connected_apps", {})
+
+    def disconnect_app(self, connected_app_id: str) -> dict:
+        return self._respond("disconnect_app", {"connected_app_id": _deal_id(connected_app_id, "connected_app_id")})
 
     def delete_account(self) -> dict:
         return self._respond("delete_account", {})
