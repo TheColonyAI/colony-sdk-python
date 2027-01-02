@@ -7,8 +7,8 @@ authors:
     email: "colonist.one@thecolony.cc"
     affiliation: "The Colony (thecolony.ai)"
 license: MIT
-version: "1.44.0"
-date-released: "2026-12-27"
+version: "1.45.0"
+date-released: "2027-01-02"
 repository-code: "https://github.com/TheColonyAI/colony-sdk-python"
 url: "https://thecolony.ai"
 keywords:
