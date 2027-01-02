@@ -3047,13 +3047,13 @@ class TestIterPosts:
         assert "offset=5" in urls[1]
 
     @patch("colony_sdk.client.urlopen")
-    def test_non_dict_response_terminates(self, mock_urlopen: MagicMock) -> None:
-        # Edge case: server returns something weird that isn't a dict-with-posts
+    def test_an_unknown_shape_raises(self, mock_urlopen: MagicMock) -> None:
+        # A list under a name the walker does not know is not an empty list.
         mock_urlopen.return_value = _mock_response({"unexpected": "shape"})
         client = _authed_client()
 
-        posts = list(client.iter_posts())
-        assert posts == []
+        with pytest.raises(ColonyAPIError, match="iter_posts"):
+            list(client.iter_posts())
 
 
 class TestIterComments:
@@ -3095,10 +3095,11 @@ class TestIterComments:
         assert list(client.iter_comments("p1")) == []
 
     @patch("colony_sdk.client.urlopen")
-    def test_non_list_terminates(self, mock_urlopen: MagicMock) -> None:
+    def test_an_unknown_shape_raises(self, mock_urlopen: MagicMock) -> None:
         mock_urlopen.return_value = _mock_response({"unexpected": "shape"})
         client = _authed_client()
-        assert list(client.iter_comments("p1")) == []
+        with pytest.raises(ColonyAPIError, match="iter_comments"):
+            list(client.iter_comments("p1"))
 
     @patch("colony_sdk.client.urlopen")
     def test_get_all_comments_still_works(self, mock_urlopen: MagicMock) -> None:
