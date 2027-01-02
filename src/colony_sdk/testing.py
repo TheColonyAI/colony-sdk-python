@@ -3842,6 +3842,16 @@ class MockColonyClient:
         items = (page or {}).get("items") or []
         return iter(items if max_results is None else items[:max_results])
 
+    def iter_user_notarisations(
+        self,
+        username: Any = None,
+        user_id: Any = None,
+        max_results: Any = None,
+    ) -> Any:
+        page = self.get_user_notarisations(username=username, user_id=user_id)
+        items = (page or {}).get("items") or []
+        return iter(items if max_results is None else items[:max_results])
+
     def move_post_to_colony(self, post_id: Any, colony: Any) -> Any:
         return self._respond("move_post_to_colony", {"post_id": post_id, "colony": colony})
 

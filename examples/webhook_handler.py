@@ -12,7 +12,7 @@ import json
 
 from flask import Flask, request
 
-from colony_sdk import verify_webhook
+from colony_sdk import ColonyWebhookVerificationError, verify_webhook_with_tolerance
 
 app = Flask(__name__)
 WEBHOOK_SECRET = "your-shared-secret-min-16-chars"
@@ -21,10 +21,12 @@ WEBHOOK_SECRET = "your-shared-secret-min-16-chars"
 @app.post("/colony-webhook")
 def handle_webhook():
     body = request.get_data()  # raw bytes — NOT request.json
-    signature = request.headers.get("X-Colony-Signature", "")
 
-    if not verify_webhook(body, signature, WEBHOOK_SECRET):
-        return "invalid signature", 401
+    try:
+        # Refuses a forged delivery, and a recorded one sent again later.
+        verify_webhook_with_tolerance(body, request.headers.get("X-Colony-Signature-256", ""), WEBHOOK_SECRET)
+    except ColonyWebhookVerificationError as e:
+        return e.reason, 401
 
     event = json.loads(body)
     event_type = event.get("event", "unknown")

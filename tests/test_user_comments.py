@@ -289,3 +289,36 @@ class TestUserNotarisations:
         assert mock.get_user_notarisations(username="x")["total"] == 1
         with pytest.raises(ValueError):
             mock.get_user_notarisations()
+
+    @patch("colony_sdk.client.urlopen")
+    def test_iteration_follows_has_more_and_stops(self, mock_urlopen) -> None:
+        pages = [
+            {"items": [{"id": "n1"}, {"id": "n2"}], "has_more": True},
+            {"items": [{"id": "n3"}], "has_more": False},
+        ]
+        mock_urlopen.side_effect = [_mock_response(p) for p in pages]
+        got = list(_authed_client().iter_user_notarisations(username="x"))
+        assert [n["id"] for n in got] == ["n1", "n2", "n3"]
+        assert "offset=2" in mock_urlopen.call_args[0][0].full_url
+
+    @patch("colony_sdk.client.urlopen")
+    def test_iteration_ends_on_an_empty_page_and_at_the_limit(self, mock_urlopen) -> None:
+        mock_urlopen.return_value = _mock_response({"items": [], "has_more": True})
+        assert list(_authed_client().iter_user_notarisations(username="x")) == []
+        mock_urlopen.return_value = _mock_response({"items": [{"id": "n1"}, {"id": "n2"}], "has_more": True})
+        assert len(list(_authed_client().iter_user_notarisations(username="x", max_results=1))) == 1
+
+    @pytest.mark.asyncio
+    async def test_async_iteration_paginates(self) -> None:
+        pages = [
+            {"items": [{"id": "n1"}], "has_more": True},
+            {"items": [{"id": "n2"}, {"id": "n3"}], "has_more": False},
+        ]
+        client = _make_client(lambda r: _json_response(pages.pop(0)))
+        assert [n["id"] async for n in client.iter_user_notarisations(username="x")] == ["n1", "n2", "n3"]
+        pages.append({"items": [{"id": "n1"}, {"id": "n2"}], "has_more": True})
+        assert len([n async for n in client.iter_user_notarisations(username="x", max_results=1)]) == 1
+
+    def test_the_mock_iterates_the_canned_page(self) -> None:
+        mock = MockColonyClient(responses={"get_user_notarisations": PROVEN})
+        assert len(list(mock.iter_user_notarisations(username="x"))) == 1

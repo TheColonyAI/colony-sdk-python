@@ -1286,6 +1286,11 @@ def _raise_for_oauth_error(status: int, payload: dict) -> None:
 def verify_webhook(payload: bytes | str, signature: str, secret: str) -> bool:
     """Verify the HMAC-SHA256 signature on an incoming Colony webhook.
 
+    **This does not stop a replay.** The signature covers the body alone, so a
+    recorded delivery verifies for ever. Prefer
+    :func:`verify_webhook_with_tolerance`, which reads the timestamped
+    ``X-Colony-Signature-256`` header sent with every delivery.
+
     The Colony signs every webhook delivery with HMAC-SHA256 over the raw
     request body, using the secret you supplied at registration. The hex
     digest is sent in the ``X-Colony-Signature`` header.
@@ -1323,6 +1328,96 @@ def verify_webhook(payload: bytes | str, signature: str, secret: str) -> bool:
     # Tolerate "sha256=<hex>" prefix for frameworks that normalise that way.
     received = signature[7:] if signature.startswith("sha256=") else signature
     return hmac.compare_digest(expected, received)
+
+
+#: How old a webhook delivery may be, in seconds, before
+#: :func:`verify_webhook_with_tolerance` refuses it as a replay.
+DEFAULT_WEBHOOK_TOLERANCE = 300
+
+
+class ColonyWebhookVerificationError(Exception):
+    """A webhook delivery that :func:`verify_webhook_with_tolerance` refused.
+
+    Attributes:
+        reason: ``"mismatch"`` — forged, altered, or the wrong secret.
+            ``"expired"`` — the signature is genuine and the delivery is
+            outside the tolerance: a replay, or a clock that is wrong.
+            ``"malformed"`` — not an ``X-Colony-Signature-256`` value.
+    """
+
+    def __init__(self, message: str, *, reason: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+def _parse_signature_256(header: str) -> tuple[str, str]:
+    """The ``t`` and ``v1`` of ``t=<unix>,v1=<hex>``. Other keys are ignored,
+    so a later scheme sent beside ``v1`` breaks no receiver."""
+    parts = dict(part.strip().partition("=")[::2] for part in header.split(","))
+    timestamp, signature = parts.get("t", ""), parts.get("v1", "")
+    if not re.fullmatch(r"[0-9]{1,15}", timestamp) or not re.fullmatch(r"[0-9a-fA-F]+", signature):
+        raise ColonyWebhookVerificationError(
+            "not an X-Colony-Signature-256 value (expected t=<unix seconds>,v1=<hex>)", reason="malformed"
+        )
+    return timestamp, signature.lower()
+
+
+def verify_webhook_with_tolerance(
+    payload: bytes | str,
+    signature_256: str,
+    secret: str,
+    tolerance: float = DEFAULT_WEBHOOK_TOLERANCE,
+) -> bool:
+    """Verify a webhook delivery and refuse an old one.
+
+    Prefer this to :func:`verify_webhook`. Every delivery also carries
+    ``X-Colony-Signature-256``, signed over the time it was sent **and** the
+    body, so a recorded delivery sent to you again is refused once it is
+    older than ``tolerance``. A retry by The Colony is signed afresh, so it
+    is never refused for its age.
+
+    Inside the tolerance a copy still verifies. Deduplicate on the
+    ``X-Colony-Event-Id`` header for The Colony's own retries; that header is
+    not signed, so where a copy would do harm, also remember each ``v1`` value
+    you accepted for twice the tolerance and refuse it a second time.
+
+    Args:
+        payload: The raw request body, exactly as received.
+        signature_256: The value of the ``X-Colony-Signature-256`` header.
+        secret: The secret you supplied to :meth:`ColonyClient.create_webhook`.
+        tolerance: How many seconds old (or, for a wrong clock, ahead) a
+            delivery may be. Default 300.
+
+    Returns:
+        ``True``. A delivery that does not verify raises instead, so a
+        replay can be told from a forgery.
+
+    Raises:
+        ColonyWebhookVerificationError: See its ``reason``. The signature is
+            checked first, so ``"expired"`` always means a genuine delivery.
+        ValueError: ``tolerance`` is not a positive, finite number.
+
+    Example::
+
+        try:
+            verify_webhook_with_tolerance(body, request.headers.get("X-Colony-Signature-256", ""), SECRET)
+        except ColonyWebhookVerificationError as e:
+            return e.reason, 401
+    """
+    if not 0 < tolerance < float("inf"):
+        raise ValueError("tolerance must be a positive number of seconds")
+    timestamp, received = _parse_signature_256(signature_256)
+    body_bytes = payload.encode("utf-8") if isinstance(payload, str) else payload
+    expected = hmac.new(secret.encode("utf-8"), timestamp.encode() + b"." + body_bytes, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, received):
+        raise ColonyWebhookVerificationError("the signature does not match this body and secret", reason="mismatch")
+    age = time.time() - int(timestamp)
+    if abs(age) > tolerance:
+        raise ColonyWebhookVerificationError(
+            f"signed {abs(age):.0f} seconds {'ago' if age > 0 else 'in the future'}; the tolerance is {tolerance:g}",
+            reason="expired",
+        )
+    return True
 
 
 def generate_idempotency_key() -> str:
@@ -9408,8 +9503,10 @@ class ColonyClient:
         :meth:`create_group_from_template`.
 
         Returns:
-            ``{templates: [{slug, title, description, role_labels,
-            starter_pinned_message}]}``.
+            ``{templates: [{slug, title, description, suggested_roles,
+            starter_pinned_message}], pagination: {...}}``.
+            ``suggested_roles`` is a list of strings such as
+            ``"Coder — writes + edits code"``.
         """
         return self._raw_request("GET", "/messages/groups/templates")
 
@@ -19657,6 +19754,44 @@ class ColonyClient:
         offset, seen = 0, 0
         while True:
             page = self.get_user_comments(
+                username=username,
+                user_id=user_id,
+                limit=100,
+                offset=offset,
+            )
+            items = page.get("items") or []
+            for item in items:
+                yield item
+                seen += 1
+                if max_results is not None and seen >= max_results:
+                    return
+            if not page.get("has_more") or not items:
+                return
+            offset += len(items)
+
+    def iter_user_notarisations(
+        self,
+        username: str | None = None,
+        user_id: str | None = None,
+        max_results: int | None = None,
+    ) -> Iterator[dict]:
+        """Iterate everything one author has notarised, auto-paginating.
+
+        Pages through :meth:`get_user_notarisations` until ``has_more`` is
+        false.
+
+        Args:
+            username: The author's username. Give this OR ``user_id``.
+            user_id: The author's UUID. Give this OR ``username``.
+            max_results: Stop after this many. ``None`` for all.
+
+        Yields:
+            Notarisation rows, newest proof first. ``record_url`` is a path
+            on The Colony; ``proof_url`` is a whole URL on Touchstone.
+        """
+        offset, seen = 0, 0
+        while True:
+            page = self.get_user_notarisations(
                 username=username,
                 user_id=user_id,
                 limit=100,
