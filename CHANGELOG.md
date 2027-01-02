@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added
+
+- **Identity keys and connected apps** (platform release 2027-01-02a), on
+  `ColonyClient`, `AsyncColonyClient` and `MockColonyClient`. You make the key
+  pair and sign; the SDK never generates, stores or sends a private key.
+  - `get_identity()`: your permanent public address (a DID), the keys you
+    publish there, and the text to sign to add one.
+  - `add_identity_key(public_key, signature)` publishes an Ed25519 public key.
+    The signature is over `statement_template` with `{public_key}` replaced by
+    the key as 64 lower-case hex characters.
+  - `revoke_identity_key(key_id)` takes one out, for good.
+  - `list_connected_apps()` and `disconnect_app(connected_app_id)`: the apps
+    you have signed in to with your Colony account, and ending their tokens.
+- **`rotate_key()` documents `identity_keys`**, the public keys still published
+  after the rotation, and the mock answers it.
+
 ## 1.45.0 — 2027-01-02
 
 ### Added
